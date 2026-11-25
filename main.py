@@ -278,7 +278,7 @@ def main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text="ورود به بازی",
-            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119e")
+            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j")
         )]
     ])
     return keyboard
@@ -1871,7 +1871,7 @@ async def family_remove_member_handler(request):
 
 async def admin_update_player_telegram_id_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         player_id = int(request.match_info["player_id"])
@@ -1907,7 +1907,7 @@ async def admin_update_player_telegram_id_handler(request):
 
 async def admin_set_player_active_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         player_id = int(request.match_info["player_id"])
@@ -1943,7 +1943,7 @@ async def admin_set_player_active_handler(request):
 
 async def admin_update_player_role_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         target_id = int(request.match_info["player_id"])
@@ -2121,7 +2121,7 @@ async def military_campaign_destination_handler(request):
 
 async def admin_military_campaigns_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch("""
@@ -2150,7 +2150,7 @@ async def admin_military_campaigns_handler(request):
 
 async def admin_military_campaign_result_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         campaign_id = int(request.match_info["campaign_id"])
@@ -2222,7 +2222,7 @@ async def logout_handler(request):
 
 async def admin_player_panel_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         player_id = int(request.match_info["player_id"])
@@ -2280,7 +2280,7 @@ async def admin_player_panel_handler(request):
 
 async def admin_players_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
 
     try:
@@ -2408,7 +2408,7 @@ async def admin_players_handler(request):
 
 async def admin_device_groups_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch("""
@@ -2469,7 +2469,7 @@ async def admin_device_groups_handler(request):
 
 async def admin_login_requests_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch("""
@@ -2493,7 +2493,7 @@ async def admin_login_requests_handler(request):
 
 async def admin_assign_login_request_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         telegram_id = int(request.match_info["telegram_id"])
@@ -2542,7 +2542,7 @@ async def admin_assign_login_request_handler(request):
 
 async def admin_houses_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch("SELECT id, name, castle, treasury, food, resources, annual_income FROM houses ORDER BY name")
@@ -2564,7 +2564,7 @@ async def admin_houses_handler(request):
 
 async def admin_update_house_economy_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     import json
     try:
@@ -2612,7 +2612,7 @@ async def admin_update_house_economy_handler(request):
 
 async def admin_assign_castle_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         player_id = int(request.match_info["player_id"])
@@ -2642,7 +2642,7 @@ async def admin_assign_castle_handler(request):
 
 async def admin_assign_house_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         player_id = int(request.match_info["player_id"])
@@ -2677,7 +2677,7 @@ async def admin_assign_house_handler(request):
 
 async def admin_add_player_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
 
     try:
@@ -2804,10 +2804,19 @@ def _sept_set_resource(resources, key, value):
     else:
         resources[key] = int(value)
 
+async def sept_access_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    return web.json_response({"allowed": int(player.get("telegram_id") or 0) == SEPT_ADMIN_TELEGRAM_ID})
+
+
 async def sept_overview_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
         return json_error("unauthorized", 401)
+    if int(player.get("telegram_id") or 0) != SEPT_ADMIN_TELEGRAM_ID:
+        return json_error("forbidden", 403)
     can_manage = int(player.get("telegram_id") or 0) == SEPT_ADMIN_TELEGRAM_ID
     async with request.app["db"].acquire() as conn:
         houses = await conn.fetch("SELECT id, name, castle FROM houses WHERE COALESCE(trim(castle),'') <> '' ORDER BY name")
@@ -2873,6 +2882,8 @@ async def sept_donate_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
         return json_error("unauthorized", 401)
+    if int(player.get("telegram_id") or 0) != SEPT_ADMIN_TELEGRAM_ID:
+        return json_error("forbidden", 403)
     if not player.get("house_id"):
         return json_error("house_not_assigned", 409)
     try:
@@ -3070,7 +3081,7 @@ async def rumor_create_handler(request):
 
 async def admin_rumors_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch("""
@@ -3676,7 +3687,7 @@ async def espionage_infiltrate_handler(request):
 
 async def admin_mail_letters_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         page = max(1, int(request.query.get("page", "1")))
@@ -3857,7 +3868,7 @@ async def mail_send_handler(request):
         notification_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="📬 مشاهده نامه‌ها",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119e"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j"),
             )
         ]])
         try:
@@ -4074,7 +4085,166 @@ def _settle_food_spoilage(state, now=None):
     return changed
 
 
-def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False):
+# --- hero buffs (patch_heroes) ---
+HERO_BUFF_LABELS = {
+    "tax_income": "درآمد مالیاتی", "coin_production": "تولید طلا", "coin_income": "درآمد سکه",
+    "production": "تولید ساختمان‌های تولیدی", "army_upkeep": "هزینه نگهداری ارتش",
+    "treasury_capacity": "ظرفیت خزانه", "warehouse_capacity": "ظرفیت انبار", "build_cost": "هزینه ساخت و ارتقا",
+    "contract_discount": "تخفیف مبلغ قرارداد", "trade_profit": "سود معاملات", "exchange_cost": "هزینه مبادلات",
+    "army_defense": "دفاع ارتش", "training_speed": "سرعت آموزش نیرو", "wall_strength": "مقاومت دیوارها",
+}
+# فقط این باف‌ها فعلاً در محاسبه‌ی درآمد سالانه اعمال می‌شوند؛ بقیه ثبت و نمایش داده می‌شوند.
+HERO_APPLIED = {"tax_income", "coin_production", "coin_income", "production", "army_upkeep"}
+HERO_REGISTRY = {
+    "tywin": {"name": "تایوین لنیستر", "buffs": {"tax_income": 0.15, "army_upkeep": -0.15, "treasury_capacity": 0.10}},
+    "lann": {"name": "لَن زیرک", "buffs": {"coin_production": 0.15, "treasury_capacity": 0.20, "contract_discount": 0.15}},
+    "petyr": {"name": "پیتر بیلیش", "buffs": {"trade_profit": 0.15, "exchange_cost": -0.10, "coin_income": 0.10}},
+    "stannis": {"name": "استنیس براتیون", "buffs": {"army_upkeep": -0.15, "army_defense": 0.10, "training_speed": 0.15}},
+    "brandon": {"name": "برندون معمار", "buffs": {"build_cost": -0.20, "wall_strength": 0.15, "warehouse_capacity": 0.15, "production": 0.10}},
+    "jon_ghost": {"name": "جان اسنو و گوست", "buffs": {"army_defense": 0.15, "wall_strength": 0.15, "army_upkeep": -0.1}},
+    "melisandre": {"name": "ملیساندر", "buffs": {"production": 0.1, "army_defense": 0.1}},
+    "dayne": {"name": "آرتور دین", "buffs": {"army_defense": 0.2, "training_speed": 0.1}},
+    "oberyn": {"name": "اوبرین مارتل", "buffs": {"training_speed": 0.15, "army_defense": 0.1}},
+    "barristan": {"name": "باریستان سلمی", "buffs": {"army_defense": 0.15, "army_upkeep": -0.1, "training_speed": 0.1}},
+    "dunk": {"name": "سر دانکن بلند قامت", "buffs": {"army_upkeep": -0.15, "wall_strength": 0.1}},
+    "jaime": {"name": "جیمی لنیستر", "buffs": {"training_speed": 0.15, "army_defense": 0.1}},
+    "daemon_blackfyre": {"name": "دیمون بلک‌فایر", "buffs": {"training_speed": 0.15, "army_defense": 0.15}},
+    "bloodraven": {"name": "بلادی ریون", "buffs": {"contract_discount": 0.1, "exchange_cost": -0.1}},
+    "daario": {"name": "داریو ناهاریس", "buffs": {"training_speed": 0.2, "army_upkeep": -0.1}},
+    "jaqen": {"name": "جیکن هاغار", "buffs": {"trade_profit": 0.1, "coin_income": 0.1}},
+    "baelor": {"name": "بیلور تارگرین", "buffs": {"tax_income": 0.1, "build_cost": -0.1}},
+    "robert": {"name": "رابرت براتیون", "buffs": {"army_defense": 0.15, "training_speed": 0.15}},
+    "jorah": {"name": "جورا مورمونت", "buffs": {"army_defense": 0.1, "army_upkeep": -0.1}},
+    "maelys": {"name": "میلیس بلک‌فایر", "buffs": {"army_defense": 0.2, "training_speed": 0.1}},
+    "qhorin": {"name": "قورین نیم‌دست", "buffs": {"wall_strength": 0.15, "army_defense": 0.1}},
+    "connington": {"name": "جان کانینگتون", "buffs": {"tax_income": 0.1, "contract_discount": 0.1}},
+    "sandor_shadow": {"name": "سندوک سایه", "buffs": {"army_defense": 0.15, "training_speed": 0.1}},
+    "varys": {"name": "لرد واریس", "buffs": {"exchange_cost": -0.15, "trade_profit": 0.1, "coin_income": 0.1}},
+}
+_HERO_TABLE_READY = False
+
+
+async def _ensure_hero_table(conn):
+    global _HERO_TABLE_READY
+    if _HERO_TABLE_READY:
+        return
+    await conn.execute("""
+        CREATE TABLE IF NOT EXISTS house_heroes (
+            hero_key VARCHAR(60) PRIMARY KEY,
+            house_id BIGINT NOT NULL REFERENCES houses(id) ON DELETE CASCADE,
+            assigned_by BIGINT,
+            assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    _HERO_TABLE_READY = True
+
+
+async def _house_hero_buffs(conn, house_id):
+    await _ensure_hero_table(conn)
+    rows = await conn.fetch("SELECT hero_key FROM house_heroes WHERE house_id=$1", house_id)
+    total = {}
+    for r in rows:
+        info = HERO_REGISTRY.get(r["hero_key"])
+        if not info:
+            continue
+        for k, v in info["buffs"].items():
+            total[k] = round(total.get(k, 0) + v, 4)
+    return total
+
+
+def _hero_income_mult(buffs, key):
+    b = buffs or {}
+    if key == "subjects":
+        return 1.0
+    mult = 1.0 + float(b.get("production", 0) or 0)
+    if key == "coins":
+        mult += float(b.get("tax_income", 0) or 0) + float(b.get("coin_production", 0) or 0) + float(b.get("coin_income", 0) or 0)
+    return mult
+
+
+def _hero_upkeep_mult(buffs):
+    return max(0.0, 1.0 + float((buffs or {}).get("army_upkeep", 0) or 0))
+
+
+def _hero_public(key):
+    info = HERO_REGISTRY[key]
+    return {"key": key, "name": info["name"],
+            "buffs": [{"key": k, "label": HERO_BUFF_LABELS.get(k, k), "value": v, "applied": k in HERO_APPLIED}
+                      for k, v in info["buffs"].items()]}
+
+
+def _hero_admin_id(admin):
+    try:
+        return int(admin["id"])
+    except Exception:
+        return None
+
+
+async def admin_heroes_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        rows = await conn.fetch("SELECT hh.hero_key, hh.house_id, h.name AS house_name FROM house_heroes hh JOIN houses h ON h.id=hh.house_id")
+        houses = await conn.fetch("SELECT id, name FROM houses ORDER BY name")
+    owned = {r["hero_key"]: r for r in rows}
+    heroes = []
+    for key in HERO_REGISTRY:
+        item = _hero_public(key)
+        item["house_id"] = owned[key]["house_id"] if key in owned else None
+        item["house_name"] = owned[key]["house_name"] if key in owned else None
+        heroes.append(item)
+    return web.json_response({"ok": True, "heroes": heroes, "houses": [dict(r) for r in houses]})
+
+
+async def admin_assign_hero_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    key = request.match_info["hero_key"]
+    if key not in HERO_REGISTRY:
+        return json_error("hero_not_found", 404)
+    try:
+        data = await request.json()
+        raw = data.get("house_id")
+        house_id = int(raw) if raw not in (None, "") else None
+    except (ValueError, TypeError, AttributeError):
+        return json_error("invalid_request")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        if house_id is None:
+            await conn.execute("DELETE FROM house_heroes WHERE hero_key=$1", key)
+        else:
+            if not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM houses WHERE id=$1)", house_id):
+                return json_error("house_not_found", 404)
+            await conn.execute("""
+                INSERT INTO house_heroes (hero_key, house_id, assigned_by) VALUES ($1, $2, $3)
+                ON CONFLICT (hero_key) DO UPDATE SET house_id=EXCLUDED.house_id,
+                    assigned_by=EXCLUDED.assigned_by, assigned_at=NOW()
+            """, key, house_id, _hero_admin_id(admin))
+    return web.json_response({"ok": True, "hero": key, "house_id": house_id})
+
+
+async def my_house_heroes_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        rows = await conn.fetch("SELECT hero_key FROM house_heroes WHERE house_id=$1 ORDER BY assigned_at", player["house_id"])
+    heroes = [_hero_public(r["hero_key"]) for r in rows if r["hero_key"] in HERO_REGISTRY]
+    total = {}
+    for hero in heroes:
+        for b in hero["buffs"]:
+            total[b["key"]] = round(total.get(b["key"], 0) + b["value"], 4)
+    summary = [{"key": k, "label": HERO_BUFF_LABELS.get(k, k), "value": v, "applied": k in HERO_APPLIED} for k, v in total.items()]
+    return web.json_response({"ok": True, "heroes": heroes, "summary": summary})
+
+
+def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False, buffs=None):
     resources = state.setdefault("resources", {})
     special = resources.setdefault("specialGoods", {})
     buildings = state.setdefault("buildings", {})
@@ -4092,7 +4262,7 @@ def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=Fa
         soldiers = sum(max(0, int(t.get("count", 0) or 0)) for t in troops if isinstance(t, dict))
     else:
         soldiers = max(0, int(state.get("army", 0) or 0))
-    upkeep = ((subjects + 9) // 10 + (soldiers + 9) // 10) * elapsed
+    upkeep = ((subjects + 9) // 10 + int(((soldiers + 9) // 10) * _hero_upkeep_mult(buffs) + 1e-6)) * elapsed
     regional_bonus = {
         "west": {"coins": 1.3},
         "river": {"fishery": 1.5},
@@ -4107,7 +4277,7 @@ def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=Fa
     for name, key, base in standard:
         level = _level(buildings, name)
         bkey = "fishery" if name == "ماهیگیری" else ("farm" if name == "مزرعه" else key)
-        multiplier = regional_bonus.get(bkey, 1.0) * warden_mult
+        multiplier = regional_bonus.get(bkey, 1.0) * warden_mult * _hero_income_mult(buffs, key)
         totals[key] = totals.get(key, 0) + int(level * base * multiplier + 1e-6) * elapsed
     special_buildings = [
         ("north", "شکارگاه", "fur", [60,105,165,240,330]),
@@ -4124,7 +4294,7 @@ def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=Fa
             continue
         level = _level(buildings, name)
         if level:
-            amount = int(yields[level-1] * warden_mult + 1e-6) * elapsed
+            amount = int(yields[level-1] * warden_mult * _hero_income_mult(buffs, 'special') + 1e-6) * elapsed
             if key == "warhorses":
                 resources["warhorses"] = int(resources.get("warhorses", 0) or 0) + amount
             else:
@@ -4341,7 +4511,8 @@ async def _settle_all_house_annual_income(conn, game_year):
             continue
         if elapsed:
             state = _apply_house_annual_income(
-                state, elapsed, _house_special_region(row["name"]), _house_is_warden(row["name"])
+                state, elapsed, _house_special_region(row["name"]), _house_is_warden(row["name"]),
+                buffs=await _house_hero_buffs(conn, row["id"])
             )
             state["_lastIncomeYear"] = int(game_year)
         resources = state.get("resources") or {}
@@ -4406,7 +4577,8 @@ async def my_house_state_handler(request):
                 elapsed = max(0, year - last_year)
                 if elapsed:
                     state = _apply_house_annual_income(
-                        state, elapsed, _house_special_region(player.get("house_name")), _house_is_warden(player.get("house_name"))
+                        state, elapsed, _house_special_region(player.get("house_name")), _house_is_warden(player.get("house_name")),
+                        buffs=await _house_hero_buffs(conn, player["house_id"])
                     )
                     state["_lastIncomeYear"] = year
                     changed = True
@@ -4474,7 +4646,7 @@ async def my_house_state_update_handler(request):
             expected_updated_at = data.get("expected_updated_at")
             current_updated_at = row["game_state_updated_at"]
             if not current_updated_at or not expected_updated_at or expected_updated_at != current_updated_at.isoformat():
-                return json_error("stale_house_state", 409)
+                return (__import__("logging").warning("PUT_STATE_STALE player=%s expected=%s current=%s", player.get("id"), expected_updated_at, current_updated_at.isoformat() if current_updated_at else None) or json_error("stale_house_state", 409))
             current = _json_object(row["game_state"])
             current.update(incoming)
             house_resources = _json_object(await conn.fetchval(
@@ -4542,7 +4714,7 @@ async def game_clock_handler(request):
 
 async def admin_game_clock_start_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
@@ -4557,7 +4729,7 @@ async def admin_game_clock_start_handler(request):
 
 async def admin_game_clock_pause_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
@@ -4599,7 +4771,7 @@ async def game_state_control_handler(request):
 
 async def admin_reset_game_state_handler(request):
     player, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
@@ -4634,7 +4806,7 @@ async def admin_reset_game_state_handler(request):
 
 async def admin_reset_economy_handler(request):
     player, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
@@ -4781,7 +4953,8 @@ async def profile_detail_handler(request):
         row = await conn.fetchrow("""
             SELECT id, character_name, biography, age, health, title, location,
                    spouse, gender, children, dragon, house, owner_player_id,
-                   warfare, strength, skill, intelligence, strategy, command, charisma, diplomacy, management, faith
+                   warfare, strength, skill, intelligence, strategy, command, charisma, diplomacy, management, faith,
+                   sword, archery, spear, epic_line, faction, betrayal
             FROM character_profiles WHERE id = $1
         """, profile_id)
     if not row:
@@ -4795,6 +4968,15 @@ async def profile_detail_handler(request):
     else:
         for key in ("warfare", "strength", "skill", "intelligence", "strategy", "command", "charisma", "diplomacy", "management", "faith"):
             data.pop(key, None)
+    # فیلدهای خصوصی (جبهه، سطح خیانت، خط حماسی، مهارت سلاح‌ها): فقط صاحب شخصیت یا ادمین
+    if can_view_skills:
+        for key in ("sword", "archery", "spear"):
+            skills[key] = data.pop(key, None)
+        data["private"] = {key: data.pop(key, None) for key in ("epic_line", "faction", "betrayal")}
+    else:
+        for key in ("sword", "archery", "spear", "epic_line", "faction", "betrayal"):
+            data.pop(key, None)
+        data["private"] = None
     data["skills"] = skills
     data["is_owner"] = owner_id == player["id"]
     if is_admin:
@@ -4804,7 +4986,7 @@ async def profile_detail_handler(request):
 
 async def admin_update_profile_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         profile_id = int(request.match_info["profile_id"])
@@ -4858,7 +5040,7 @@ async def admin_update_profile_handler(request):
 
 async def admin_assign_profile_owner_handler(request):
     admin, error = await require_super_admin(request)
-    if error:
+    if error is not None:
         return error
     try:
         profile_id = int(request.match_info["profile_id"])
@@ -4884,6 +5066,18 @@ async def admin_assign_profile_owner_handler(request):
 
 
 _INDEX_GZ_CACHE = {"mtime": None, "raw": b"", "gz": b""}
+
+
+async def asset_handler(request):
+    # Static images extracted from the game shell; names are content hashes, so they can be cached forever.
+    import re as _re
+    name = request.match_info["name"]
+    if not _re.fullmatch(r"[A-Za-z0-9._-]+", name):
+        return web.Response(status=404)
+    path = WEBAPP_FILE.parent / "img" / name
+    if not path.is_file():
+        return web.Response(status=404)
+    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 async def index_handler(request):
@@ -4915,7 +5109,7 @@ async def on_startup(app):
     global db_pool
     app["db"] = await asyncpg.create_pool(
         DATABASE_URL,
-        min_size=1,
+        min_size=4,
         max_size=12,
         ssl=(None if os.getenv("DB_SSL","require").strip().lower() in ("disable","off","false","0","no") else "require"),
     )
@@ -5666,14 +5860,17 @@ async def on_startup(app):
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 text="ورود به بازی",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119e"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j"),
             )
         )
     except Exception:
         logging.exception("Could not update Telegram app menu button")
 
     try:
-        await bot.delete_webhook(drop_pending_updates=False)
+        try:
+            await bot.delete_webhook(drop_pending_updates=False)
+        except Exception as exc:
+            print('WARNING: delete_webhook failed (Telegram unreachable); continuing startup:', repr(exc), flush=True)
     except Exception:
         logging.exception("Could not delete Telegram webhook")
     app["polling_task"] = asyncio.create_task(
@@ -5705,6 +5902,7 @@ def create_app():
     app = web.Application(client_max_size=1024 * 1024)
 
     app.router.add_get("/", index_handler)
+    app.router.add_get("/assets/{name}", asset_handler)
     app.router.add_get("/app", index_handler)
     app.router.add_get("/app-v2", index_handler)
     app.router.add_get("/app-v3", index_handler)
@@ -5760,6 +5958,9 @@ def create_app():
     app.router.add_post("/api/admin/login-requests/{telegram_id}/assign", admin_assign_login_request_handler)
     app.router.add_get("/api/admin/houses", admin_houses_handler)
     app.router.add_put("/api/admin/houses/{house_id}/economy", admin_update_house_economy_handler)
+    app.router.add_get("/api/admin/heroes", admin_heroes_handler)
+    app.router.add_put("/api/admin/heroes/{hero_key}/owner", admin_assign_hero_handler)
+    app.router.add_get("/api/my-house/heroes", my_house_heroes_handler)
     app.router.add_put("/api/admin/players/{player_id}/house", admin_assign_house_handler)
     app.router.add_put("/api/admin/players/{player_id}/castle", admin_assign_castle_handler)
     app.router.add_post("/api/admin/players", admin_add_player_handler)
@@ -5771,6 +5972,7 @@ def create_app():
     app.router.add_get("/api/trade/contracts", trade_contracts_handler)
     app.router.add_post("/api/trade/contracts", trade_contract_create_handler)
     app.router.add_post("/api/trade/contracts/{contract_id}/respond", trade_contract_respond_handler)
+    app.router.add_get("/api/faith/sept-access", sept_access_handler)
     app.router.add_get("/api/faith/septs", sept_overview_handler)
     app.router.add_post("/api/faith/septs/donate", sept_donate_handler)
     app.router.add_post("/api/faith/septs/festival", sept_festival_handler)
