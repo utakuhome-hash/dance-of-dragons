@@ -278,7 +278,7 @@ def main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text="ورود به بازی",
-            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j")
+            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c")
         )]
     ])
     return keyboard
@@ -2035,6 +2035,10 @@ async def military_campaign_create_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
         return json_error("unauthorized", 401)
+    async with request.app["db"].acquire() as _pc:
+        _clock = await read_game_clock(_pc)
+    if _clock and not _clock.get("campaigns_allowed", True):
+        return json_error("peace_period_no_campaigns", 403)
     try:
         data=await request.json()
         count=int(data.get("count",0)); kind=str(data.get("commander_type","self"))
@@ -3868,7 +3872,7 @@ async def mail_send_handler(request):
         notification_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="📬 مشاهده نامه‌ها",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c"),
             )
         ]])
         try:
@@ -5860,7 +5864,7 @@ async def on_startup(app):
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 text="ورود به بازی",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261119j"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c"),
             )
         )
     except Exception:
