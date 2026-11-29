@@ -278,7 +278,7 @@ def main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text="ورود به بازی",
-            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c")
+            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a")
         )]
     ])
     return keyboard
@@ -3872,7 +3872,7 @@ async def mail_send_handler(request):
         notification_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="📬 مشاهده نامه‌ها",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a"),
             )
         ]])
         try:
@@ -4091,14 +4091,14 @@ def _settle_food_spoilage(state, now=None):
 
 # --- hero buffs (patch_heroes) ---
 HERO_BUFF_LABELS = {
-    "tax_income": "درآمد مالیاتی", "coin_production": "تولید طلا", "coin_income": "درآمد سکه",
+    "tax_income": "درآمد مالیاتی", "farm_production": "تولید مزرعه", "coin_production": "تولید طلا", "coin_income": "درآمد سکه",
     "production": "تولید ساختمان‌های تولیدی", "army_upkeep": "هزینه نگهداری ارتش",
     "treasury_capacity": "ظرفیت خزانه", "warehouse_capacity": "ظرفیت انبار", "build_cost": "هزینه ساخت و ارتقا",
     "contract_discount": "تخفیف مبلغ قرارداد", "trade_profit": "سود معاملات", "exchange_cost": "هزینه مبادلات",
     "army_defense": "دفاع ارتش", "training_speed": "سرعت آموزش نیرو", "wall_strength": "مقاومت دیوارها",
 }
 # فقط این باف‌ها فعلاً در محاسبه‌ی درآمد سالانه اعمال می‌شوند؛ بقیه ثبت و نمایش داده می‌شوند.
-HERO_APPLIED = {"tax_income", "coin_production", "coin_income", "production", "army_upkeep"}
+HERO_APPLIED = {"tax_income", "coin_production", "coin_income", "production", "army_upkeep", "farm_production"}
 HERO_REGISTRY = {
     "tywin": {"name": "تایوین لنیستر", "buffs": {"tax_income": 0.15, "army_upkeep": -0.15, "treasury_capacity": 0.10}},
     "lann": {"name": "لَن زیرک", "buffs": {"coin_production": 0.15, "treasury_capacity": 0.20, "contract_discount": 0.15}},
@@ -4124,6 +4124,21 @@ HERO_REGISTRY = {
     "connington": {"name": "جان کانینگتون", "buffs": {"tax_income": 0.1, "contract_discount": 0.1}},
     "sandor_shadow": {"name": "سندوک سایه", "buffs": {"army_defense": 0.15, "training_speed": 0.1}},
     "varys": {"name": "لرد واریس", "buffs": {"exchange_cost": -0.15, "trade_profit": 0.1, "coin_income": 0.1}},
+    "garth": {"name": "گارث سبزدست", "buffs": {"farm_production": 0.25, "warehouse_capacity": 0.10}},
+    "jaehaerys": {"name": "جیهایریس اول", "buffs": {"build_cost": -0.15, "tax_income": 0.10, "contract_discount": 0.10}},
+    "olenna": {"name": "اولنا تایرل", "buffs": {"coin_income": 0.10, "exchange_cost": -0.10, "treasury_capacity": 0.10}},
+    "davos": {"name": "داووس سیورث", "buffs": {"trade_profit": 0.10, "army_upkeep": -0.10}},
+    "aurane": {"name": "آوران واترز", "buffs": {"trade_profit": 0.12, "build_cost": -0.1}},
+    "sabitha": {"name": "سبیتا فری", "buffs": {"coin_income": 0.1, "contract_discount": 0.1}},
+    "patchface": {"name": "پچ‌فیس", "buffs": {"treasury_capacity": 0.1, "coin_income": 0.08}},
+    "harren": {"name": "هارن سیاه", "buffs": {"build_cost": -0.15, "wall_strength": 0.15}},
+    "nymeria": {"name": "نیمریا", "buffs": {"training_speed": 0.12, "army_defense": 0.1}},
+    "coldhands": {"name": "دست‌سرد", "buffs": {"army_defense": 0.12, "army_upkeep": -0.1}},
+    "aemon": {"name": "ایمون شوالیه اژدها", "buffs": {"army_defense": 0.15, "training_speed": 0.15}},
+    "orys": {"name": "اوریس باراتیون", "buffs": {"army_defense": 0.15, "army_upkeep": -0.08}},
+    "syrio": {"name": "سیریو فورل", "buffs": {"training_speed": 0.15, "army_defense": 0.08}},
+    "beric": {"name": "بریک دوندریون", "buffs": {"tax_income": 0.1, "army_defense": 0.12}},
+    "aegor": {"name": "ایگور ریورز", "buffs": {"training_speed": 0.12, "army_upkeep": -0.1}},
 }
 _HERO_TABLE_READY = False
 
@@ -4230,6 +4245,274 @@ async def admin_assign_hero_handler(request):
     return web.json_response({"ok": True, "hero": key, "house_id": house_id})
 
 
+HERO_PRICES_TOMAN = {
+    "jon_ghost": 99000, "melisandre": 100000, "dayne": 95000, "oberyn": 89000, "barristan": 85000,
+    "dunk": 89000, "jaime": 95000, "daemon_blackfyre": 99000, "bloodraven": 97000, "daario": 94000,
+    "jaqen": 96000, "baelor": 95000, "robert": 98000, "jorah": 88000, "maelys": 99000,
+    "qhorin": 89000, "connington": 95000, "sandor_shadow": 97000, "brandon": 120000, "varys": 150000,
+    "tywin": 140000, "lann": 140000, "petyr": 130000, "stannis": 125000,
+    "garth": 110000, "jaehaerys": 125000, "olenna": 115000, "davos": 98000,
+    "aurane": 90000,
+    "sabitha": 75000,
+    "patchface": 70000,
+    "harren": 105000,
+    "nymeria": 95000,
+    "coldhands": 85000,
+    "aemon": 100000,
+    "orys": 95000,
+    "syrio": 80000,
+    "beric": 90000,
+    "aegor": 100000,
+}
+_HERO_REQ_READY = False
+
+
+async def _ensure_hero_requests_table(conn):
+    global _HERO_REQ_READY
+    if _HERO_REQ_READY:
+        return
+    await conn.execute("""
+        CREATE TABLE IF NOT EXISTS hero_purchase_requests (
+            id BIGSERIAL PRIMARY KEY,
+            hero_key VARCHAR(60) NOT NULL,
+            house_id BIGINT NOT NULL REFERENCES houses(id) ON DELETE CASCADE,
+            player_id BIGINT NOT NULL,
+            price_toman BIGINT NOT NULL,
+            note TEXT,
+            status VARCHAR(12) NOT NULL DEFAULT 'pending',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            decided_at TIMESTAMPTZ,
+            decided_by BIGINT
+        )
+    """)
+    await conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS hero_req_one_pending ON hero_purchase_requests (hero_key, house_id) WHERE status = 'pending'")
+    await conn.execute("""
+        CREATE TABLE IF NOT EXISTS house_armors (
+            armor_key VARCHAR(60) PRIMARY KEY,
+            house_id BIGINT NOT NULL REFERENCES houses(id) ON DELETE CASCADE,
+            assigned_by BIGINT,
+            assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    _HERO_REQ_READY = True
+
+
+async def heroes_shop_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    house_id = player.get("house_id")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        await _ensure_hero_requests_table(conn)
+        owned = {r["hero_key"]: r["house_id"] for r in await conn.fetch("SELECT hero_key, house_id FROM house_heroes")}
+        pending = set()
+        if house_id:
+            pending = {r["hero_key"] for r in await conn.fetch("SELECT hero_key FROM hero_purchase_requests WHERE house_id=$1 AND status='pending'", house_id)}
+    heroes = []
+    for key in HERO_REGISTRY:
+        item = _hero_public(key)
+        item["price"] = HERO_PRICES_TOMAN.get(key)
+        if key in owned:
+            item["status"] = "owned_by_you" if house_id and owned[key] == house_id else "taken"
+        elif key in pending:
+            item["status"] = "pending_you"
+        else:
+            item["status"] = "free"
+        heroes.append(item)
+    return web.json_response({"ok": True, "heroes": heroes, "payment_text": os.getenv("HERO_PAYMENT_TEXT", "").strip(), "can_request": bool(house_id)})
+
+
+async def hero_request_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    house_id = player.get("house_id")
+    if not house_id:
+        return json_error("house_not_assigned", 409)
+    key = request.match_info["hero_key"]
+    if key not in HERO_REGISTRY:
+        return json_error("hero_not_found", 404)
+    price = HERO_PRICES_TOMAN.get(key)
+    if not price:
+        return json_error("price_not_set", 409)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    note = str((data or {}).get("note", "")).strip()[:300]
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        await _ensure_hero_requests_table(conn)
+        if await conn.fetchval("SELECT 1 FROM house_heroes WHERE hero_key=$1", key):
+            return json_error("hero_already_owned", 409)
+        if int(await conn.fetchval("SELECT COUNT(*) FROM hero_purchase_requests WHERE house_id=$1 AND status='pending'", house_id)) >= 3:
+            return json_error("too_many_pending", 429)
+        try:
+            req_id = await conn.fetchval(
+                "INSERT INTO hero_purchase_requests (hero_key, house_id, player_id, price_toman, note) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+                key, house_id, player["id"], price, note)
+        except asyncpg.exceptions.UniqueViolationError:
+            return json_error("request_already_pending", 409)
+        hname = await conn.fetchval("SELECT name FROM houses WHERE id=$1", house_id)
+        admins = await conn.fetch("SELECT telegram_id FROM players WHERE is_super_admin AND is_active")
+    text = "🛒 درخواست خرید قهرمان\n%s ← خاندان %s\nبازیکن: %s\nقیمت: %s تومان\nیادداشت: %s\nتأیید از صفحهٔ شاپ بازی." % (HERO_REGISTRY[key]["name"], hname, player.get("username"), format(price, ","), note or "ندارد")
+    for a in admins:
+        try:
+            await bot.send_message(int(a["telegram_id"]), text)
+        except Exception:
+            pass
+    return web.json_response({"ok": True, "request_id": int(req_id)})
+
+
+async def admin_hero_requests_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_requests_table(conn)
+        rows = await conn.fetch("""
+            SELECT r.id, r.hero_key, r.house_id, h.name AS house_name, r.player_id, p.username,
+                   r.price_toman, r.note, r.status, r.created_at
+            FROM hero_purchase_requests r
+            LEFT JOIN houses h ON h.id = r.house_id
+            LEFT JOIN players p ON p.id = r.player_id
+            ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 100
+        """)
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["hero_name"] = _item_display_name(d["hero_key"])
+        d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+        out.append(d)
+    return web.json_response({"ok": True, "requests": out})
+
+
+async def admin_hero_request_decide_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    action = request.match_info["action"]
+    if action not in ("approve", "reject"):
+        return json_error("invalid_action", 400)
+    try:
+        req_id = int(request.match_info["request_id"])
+    except ValueError:
+        return json_error("invalid_request", 400)
+    notify = None
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_table(conn)
+        await _ensure_hero_requests_table(conn)
+        admin_id = _hero_admin_id(admin)
+        async with conn.transaction():
+            row = await conn.fetchrow("SELECT id, hero_key, house_id, player_id, status FROM hero_purchase_requests WHERE id=$1 FOR UPDATE", req_id)
+            if not row:
+                return json_error("request_not_found", 404)
+            if row["status"] != "pending":
+                return json_error("request_already_decided", 409)
+            if action == "reject":
+                await conn.execute("UPDATE hero_purchase_requests SET status='rejected', decided_at=NOW(), decided_by=$2 WHERE id=$1", req_id, admin_id)
+                return web.json_response({"ok": True, "status": "rejected"})
+            got = await conn.fetchval(
+                ("INSERT INTO house_armors (armor_key, house_id, assigned_by) VALUES ($1,$2,$3) ON CONFLICT (armor_key) DO NOTHING RETURNING armor_key" if str(row["hero_key"]).startswith("armor_") else "INSERT INTO house_heroes (hero_key, house_id, assigned_by) VALUES ($1,$2,$3) ON CONFLICT (hero_key) DO NOTHING RETURNING hero_key"),
+                row["hero_key"], row["house_id"], admin_id)
+            if not got:
+                await conn.execute("UPDATE hero_purchase_requests SET status='rejected', decided_at=NOW(), decided_by=$2 WHERE id=$1", req_id, admin_id)
+                return json_error("hero_already_owned", 409)
+            await conn.execute("UPDATE hero_purchase_requests SET status='approved', decided_at=NOW(), decided_by=$2 WHERE id=$1", req_id, admin_id)
+            await conn.execute("UPDATE hero_purchase_requests SET status='rejected', decided_at=NOW(), decided_by=$3 WHERE hero_key=$1 AND status='pending' AND id<>$2", row["hero_key"], req_id, admin_id)
+            tg = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", row["player_id"])
+            notify = (tg, _item_display_name(row["hero_key"]))
+    if notify and notify[0]:
+        try:
+            await bot.send_message(int(notify[0]), "✅ %s به خاندان شما واگذار شد." % notify[1])
+        except Exception:
+            pass
+    return web.json_response({"ok": True, "status": "approved"})
+
+
+ARMOR_REGISTRY = {
+    "armor_white_guard": {"name": "نگهبان سپید", "alias": "The Ivory Guard", "img": "forge-white-dragon-guard.webp", "price": 65000, "buffs": [("دفاع", 18), ("استقامت", 10)]},
+    "armor_golden_lion": {"name": "شیر زرین کوه‌صخره", "alias": "The Golden Lion", "img": "forge-golden-lion.webp", "price": 95000, "buffs": [("قدرت حمله", 15), ("درآمد سکه", 8)]},
+    "armor_night_stag": {"name": "گوزن شب‌دیده", "alias": "The Night Stag", "img": "forge-night-stag.webp", "price": 75000, "buffs": [("قدرت حمله", 12), ("سرعت", 10)]},
+    "armor_storm_hammer": {"name": "چکش طوفان‌شاه", "alias": "The Storm Hammer", "img": "forge-storm-hammer.webp", "price": 90000, "buffs": [("قدرت حمله", 20), ("هزینه نگهداری ارتش", -8)]},
+    "armor_red_dragon_knight": {"name": "شوالیه اژدهای سرخ", "alias": "Knight of the Red Dragon", "img": "forge-red-dragon-knight.webp", "price": 85000, "buffs": [("دفاع", 15), ("قدرت حمله", 10)]},
+    "armor_dragon_lord": {"name": "ارباب اژدهان", "alias": "The Dragonlord", "img": "forge-dragon-lord.webp", "price": 110000, "buffs": [("قدرت حمله", 18), ("دفاع", 18), ("زمان آموزش سرباز", -10)]},
+    "armor_silver_lady": {"name": "بانوی نقره‌نقش", "alias": "Lady of Silver", "img": "forge-f-silver-lady.webp", "price": 60000, "buffs": [("دفاع", 12), ("ظرفیت خزانه", 8)]},
+    "armor_night_knight": {"name": "شوالیه شب‌پوش", "alias": "The Nightcloak Knight", "img": "forge-f-night-knight.webp", "price": 70000, "buffs": [("سرعت", 12), ("قدرت حمله", 10)]},
+    "armor_star_guardian": {"name": "نگهبان ستاره‌ها", "alias": "Guardian of Stars", "img": "forge-f-star-guardian.webp", "price": 90000, "buffs": [("دفاع", 20), ("استقامت", 10)]},
+    "armor_horned_lady": {"name": "بانوی شاخ‌سیاه", "alias": "Lady of the Black Horn", "img": "forge-f-horned-lady.webp", "price": 100000, "buffs": [("قدرت حمله", 14), ("درآمد سکه", 10)]},
+}
+
+
+def _item_display_name(key):
+    if key in ARMOR_REGISTRY:
+        return ARMOR_REGISTRY[key]["name"]
+    return (HERO_REGISTRY.get(key) or {}).get("name", key)
+
+
+async def armors_shop_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    house_id = player.get("house_id")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_requests_table(conn)
+        owned = {r["armor_key"]: r["house_id"] for r in await conn.fetch("SELECT armor_key, house_id FROM house_armors")}
+        pending = set()
+        if house_id:
+            pending = {r["hero_key"] for r in await conn.fetch("SELECT hero_key FROM hero_purchase_requests WHERE house_id=$1 AND status='pending' AND hero_key LIKE 'armor%'", house_id)}
+    items = []
+    for key, a in ARMOR_REGISTRY.items():
+        if key in owned:
+            status = "owned_by_you" if house_id and owned[key] == house_id else "taken"
+        elif key in pending:
+            status = "pending_you"
+        else:
+            status = "free"
+        items.append({"key": key, "name": a["name"], "alias": a["alias"], "img": a["img"], "price": a["price"], "status": status, "buffs": [{"label": l, "pct": p} for l, p in a["buffs"]]})
+    return web.json_response({"ok": True, "armors": items, "payment_text": os.getenv("HERO_PAYMENT_TEXT", "").strip(), "can_request": bool(house_id)})
+
+
+async def armor_request_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    house_id = player.get("house_id")
+    if not house_id:
+        return json_error("house_not_assigned", 409)
+    key = request.match_info["armor_key"]
+    if key not in ARMOR_REGISTRY:
+        return json_error("armor_not_found", 404)
+    price = ARMOR_REGISTRY[key]["price"]
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    note = str((data or {}).get("note", "")).strip()[:300]
+    async with request.app["db"].acquire() as conn:
+        await _ensure_hero_requests_table(conn)
+        if await conn.fetchval("SELECT 1 FROM house_armors WHERE armor_key=$1", key):
+            return json_error("hero_already_owned", 409)
+        if int(await conn.fetchval("SELECT COUNT(*) FROM hero_purchase_requests WHERE house_id=$1 AND status='pending'", house_id)) >= 3:
+            return json_error("too_many_pending", 429)
+        try:
+            req_id = await conn.fetchval(
+                "INSERT INTO hero_purchase_requests (hero_key, house_id, player_id, price_toman, note) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+                key, house_id, player["id"], price, note)
+        except asyncpg.exceptions.UniqueViolationError:
+            return json_error("request_already_pending", 409)
+        hname = await conn.fetchval("SELECT name FROM houses WHERE id=$1", house_id)
+        admins = await conn.fetch("SELECT telegram_id FROM players WHERE is_super_admin AND is_active")
+    text = "🛒 درخواست خرید زره\n%s ← خاندان %s\nبازیکن: %s\nقیمت: %s تومان\nیادداشت: %s\nتأیید از صفحهٔ شاپ بازی." % (ARMOR_REGISTRY[key]["name"], hname, player.get("username"), format(price, ","), note or "ندارد")
+    for a in admins:
+        try:
+            await bot.send_message(int(a["telegram_id"]), text)
+        except Exception:
+            pass
+    return web.json_response({"ok": True, "request_id": int(req_id)})
+
+
 async def my_house_heroes_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -4281,7 +4564,7 @@ def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=Fa
     for name, key, base in standard:
         level = _level(buildings, name)
         bkey = "fishery" if name == "ماهیگیری" else ("farm" if name == "مزرعه" else key)
-        multiplier = regional_bonus.get(bkey, 1.0) * warden_mult * _hero_income_mult(buffs, key)
+        multiplier = regional_bonus.get(bkey, 1.0) * warden_mult * (_hero_income_mult(buffs, key) + (float((buffs or {}).get("farm_production", 0) or 0) if bkey == "farm" else 0.0))
         totals[key] = totals.get(key, 0) + int(level * base * multiplier + 1e-6) * elapsed
     special_buildings = [
         ("north", "شکارگاه", "fur", [60,105,165,240,330]),
@@ -5113,8 +5396,11 @@ async def on_startup(app):
     global db_pool
     app["db"] = await asyncpg.create_pool(
         DATABASE_URL,
-        min_size=4,
-        max_size=12,
+        min_size=2,
+        max_size=10,
+        max_inactive_connection_lifetime=45,
+        timeout=30,
+        statement_cache_size=0,
         ssl=(None if os.getenv("DB_SSL","require").strip().lower() in ("disable","off","false","0","no") else "require"),
     )
     db_pool = app["db"]
@@ -5864,7 +6150,7 @@ async def on_startup(app):
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 text="ورود به بازی",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261126c"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a"),
             )
         )
     except Exception:
@@ -5903,7 +6189,17 @@ async def webapp_fallback_handler(request):
 
 
 def create_app():
-    app = web.Application(client_max_size=1024 * 1024)
+    @web.middleware
+    async def _db_retry_middleware(request, handler):
+        tries = 2 if request.method == "GET" else 1
+        for attempt in range(tries):
+            try:
+                return await handler(request)
+            except (asyncpg.exceptions.ConnectionDoesNotExistError, asyncpg.exceptions.InterfaceError, asyncpg.exceptions.PostgresConnectionError, ConnectionError):
+                await asyncio.sleep(0.6)
+        return web.json_response({"ok": False, "error": "db_temporarily_unavailable"}, status=503)
+
+    app = web.Application(client_max_size=1024 * 1024, middlewares=[_db_retry_middleware])
 
     app.router.add_get("/", index_handler)
     app.router.add_get("/assets/{name}", asset_handler)
@@ -5963,6 +6259,12 @@ def create_app():
     app.router.add_get("/api/admin/houses", admin_houses_handler)
     app.router.add_put("/api/admin/houses/{house_id}/economy", admin_update_house_economy_handler)
     app.router.add_get("/api/admin/heroes", admin_heroes_handler)
+    app.router.add_get("/api/heroes", heroes_shop_handler)
+    app.router.add_post("/api/heroes/{hero_key}/request", hero_request_handler)
+    app.router.add_get("/api/admin/hero-requests", admin_hero_requests_handler)
+    app.router.add_post("/api/admin/hero-requests/{request_id}/{action}", admin_hero_request_decide_handler)
+    app.router.add_get("/api/armors", armors_shop_handler)
+    app.router.add_post("/api/armors/{armor_key}/request", armor_request_handler)
     app.router.add_put("/api/admin/heroes/{hero_key}/owner", admin_assign_hero_handler)
     app.router.add_get("/api/my-house/heroes", my_house_heroes_handler)
     app.router.add_put("/api/admin/players/{player_id}/house", admin_assign_house_handler)
