@@ -1,0 +1,10 @@
+.env
+.git
+__pycache__
+*.bak
+*.bak-*
+**/*.bak-*
+*.log
+MARRIAGE_TEST
+start.sh
+ngrok*

@@ -38,6 +38,7 @@ WEBAPP_FILE = BASE_DIR / "static" / "index.html"
 TRADE_GOODS = {
     "چوب", "سنگ", "آهن", "غذا", "اسب جنگی", "خز", "پشم", "شراب",
     "ادویه", "آهن سیاه", "نمک",
+    "ابریشم", "شیشه", "چرم", "فولاد", "عاج", "روغن زیتون", "رنگ‌دانه",
 }
 
 HOUSE_SEEDS = [
@@ -188,8 +189,42 @@ HOUSE_SEEDS = [
     [
         "کارگیل",
         "نامشخص"
+    ],
+    [
+        "براووس",
+        "براووس"
+    ],
+    [
+        "پنتوس",
+        "پنتوس"
+    ],
+    [
+        "ولانتیس",
+        "ولانتیس"
+    ],
+    [
+        "لیس",
+        "لیس"
+    ],
+    [
+        "میر",
+        "میر"
+    ],
+    [
+        "تایروش",
+        "تایروش"
+    ],
+    [
+        "سنگ‌های پله",
+        "سنگ‌های پله"
+    ],
+    [
+        "دوتراکی",
+        "وایس دوتراک"
     ]
 ]
+
+ESSOS_HOUSES = {"براووس", "پنتوس", "ولانتیس", "لیس", "میر", "تایروش", "سنگ‌های پله", "دوتراکی"}
 
 
 # Existing Telegram accounts mapped to their canonical Westerosi houses.
@@ -278,10 +313,72 @@ def main_menu():
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
             text="ورود به بازی",
-            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a")
+            web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261207a")
         )]
     ])
     return keyboard
+
+
+@dp.callback_query(lambda c: bool(c.data) and c.data.startswith(("joinleave:", "joinleaveyes:", "joinleaveno:")))
+async def join_leave_callback(callback):
+    try:
+        kind, _, rest = callback.data.partition(":")
+        cid = int(rest)
+        if kind == "joinleave":
+            await callback.message.edit_text(
+                "🕯 مطمئنی می‌خواهی کنار بروی؟\n\nکرکترت آزاد می‌شود و از خاندان بیرون می‌روی. بعداً می‌توانی دوباره کرکتر انتخاب کنی، اما ممکن است کس دیگری آن را بگیرد.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="✅ آره، انصراف", callback_data="joinleaveyes:%d" % cid),
+                    InlineKeyboardButton(text="↩️ نه، می‌مانم", callback_data="joinleaveno:%d" % cid)]]))
+            await callback.answer()
+            return
+        if kind == "joinleaveno":
+            await callback.message.edit_text("🔥 درست انتخاب کردی. بازی ادامه دارد.")
+            await callback.answer()
+            return
+        async with _DOD_POOL.acquire() as conn:
+            async with conn.transaction():
+                pl = await conn.fetchrow("SELECT id, house_id FROM players WHERE telegram_id = $1 FOR UPDATE", callback.from_user.id)
+                cp = None
+                if pl and pl["house_id"]:
+                    cp = await conn.fetchrow("SELECT id FROM character_profiles WHERE id = $1 AND owner_player_id = $2 FOR UPDATE", cid, pl["id"])
+                if not cp:
+                    await callback.answer("این کرکتر دیگر به تو تعلق ندارد.", show_alert=True)
+                    return
+                await conn.execute("UPDATE character_profiles SET owner_player_id = NULL, updated_at = NOW() WHERE id = $1", cid)
+                await conn.execute("UPDATE players SET house_id = NULL WHERE id = $1", pl["id"])
+                await conn.execute("DELETE FROM join_requests WHERE player_id = $1", pl["id"])
+        await callback.message.edit_text("🕯 کنار رفتی. کرکتر آزاد شد.\n\nهر وقت خواستی، دوباره وارد بازی شو و کرکتر دیگری انتخاب کن.")
+        await callback.answer("انجام شد")
+    except Exception as e:
+        print("join leave failed:", e)
+        try:
+            await callback.answer("خطا در انصراف", show_alert=True)
+        except Exception:
+            pass
+
+
+@dp.callback_query(lambda c: bool(c.data) and c.data.startswith("joincancel:"))
+async def join_cancel_callback(callback):
+    try:
+        cid = int(callback.data.split(":", 1)[1])
+        async with _DOD_POOL.acquire() as conn:
+            pl = await conn.fetchrow("SELECT id FROM players WHERE telegram_id = $1", callback.from_user.id)
+            done = None
+            if pl:
+                done = await conn.fetchval(
+                    "DELETE FROM join_requests WHERE player_id = $1 AND character_id = $2 AND status = 'pending' RETURNING id", pl["id"], cid)
+        if done:
+            await callback.message.edit_text("❌ درخواست تو لغو شد. می‌توانی کرکتر دیگری انتخاب کنی.")
+            await callback.answer("لغو شد")
+        else:
+            await callback.answer("این درخواست دیگر قابل لغو نیست.", show_alert=True)
+    except Exception as e:
+        print("join cancel failed:", e)
+        try:
+            await callback.answer("خطا در لغو درخواست", show_alert=True)
+        except Exception:
+            pass
 
 
 @dp.message(CommandStart())
@@ -532,7 +629,9 @@ async def auth_handler(request):
                 telegram_id, telegram_user["username"],
                 telegram_user["first_name"], telegram_user["last_name"],
             )
-            return json_error("account_not_found", 404)
+            player = await _auto_register_player(conn, telegram_id, telegram_user)
+            if not player:
+                return json_error("account_not_found", 404)
         if not player["is_active"]:
             return json_error("account_disabled", 403)
 
@@ -1152,8 +1251,8 @@ TRAVEL_CHARACTER_ROSTER = {
         "ینالد دارکلین | Ynald Darklyn"
     ],
     "ریوران": [
-        "اسکار تالی | Grover Tully",
-        "ادموند تالی | Elmo Tully",
+        "اسکار تالی | Oscar Tully",
+        "ادموند تالی | Edmund Tully",
         "کرمیت تالی | Kermit Tully",
         "تینسا تالی | Tansy Tully"
     ],
@@ -1391,31 +1490,85 @@ MARRIAGE_CEREMONIES = {
 }
 
 
+# DODMARRTEST
+def _dod_marriage_test():
+    if os.getenv("MARRIAGE_TEST", "") == "1":
+        return True
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "MARRIAGE_TEST"))
+
+
+# DODMARRFIX
+_DOD_FREE_SP = ('', 'مجرد', 'نامشخص', 'ندارد', 'هنوز ازدواج نکرده', 'نیازمند تعیین', 'ثبت نشده', '-', '—', 'بدون همسر', 'ازدواج نکرده')
+_DOD_FREE_SQL = "COALESCE(BTRIM(cp.spouse),'') IN (" + ",".join("'" + _x + "'" for _x in _DOD_FREE_SP) + ")"
+_DOD_NOTWIN_SQL = "NOT (POSITION('|' IN cp.character_name)=0 AND EXISTS (SELECT 1 FROM character_profiles tw WHERE POSITION('|' IN tw.character_name)>0 AND LOWER(BTRIM(SPLIT_PART(tw.character_name,'|',2)))=LOWER(BTRIM(cp.character_name))))"
+_DOD_NOMARR_SQL = "NOT EXISTS (SELECT 1 FROM marriages mm WHERE mm.bride_profile_id=cp.id OR mm.groom_profile_id=cp.id)"
+_DOD_NAME_SQL = "CASE WHEN POSITION('|' IN cp.character_name)>0 THEN BTRIM(SPLIT_PART(cp.character_name,'|',1)) ELSE cp.character_name END"
+_DOD_GENDER_SQL = "CASE WHEN LOWER(COALESCE(cp.gender,'')) IN ('male','m','مرد') THEN 'male' WHEN LOWER(COALESCE(cp.gender,'')) IN ('female','f','زن','مؤنث','مونث') THEN 'female' ELSE COALESCE(cp.gender,'') END"
+_DOD_FEMALE_SQL = "LOWER(COALESCE(cp.gender,'')) IN ('female','f','زن','مؤنث','مونث')"
+
+
+def _dod_pn(value):
+    return str(value or "").split("|")[0].strip()
+
+
+def _dod_spouse_free(value):
+    return str(value or "").strip() in _DOD_FREE_SP
+
+
+async def _dod_sync_twins(conn, profile_id, spouse_name):
+    await conn.execute("""
+        UPDATE character_profiles t SET spouse=$1, updated_at=NOW()
+        FROM character_profiles p
+        WHERE p.id=$2 AND t.id<>p.id AND POSITION('|' IN t.character_name)=0
+          AND LOWER(BTRIM(t.character_name))=LOWER(BTRIM(SPLIT_PART(p.character_name,'|',2)))
+    """, spouse_name, profile_id)
+
+
 async def marriage_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
         return json_error("unauthorized", 401)
     async with request.app["db"].acquire() as conn:
-        own = await conn.fetch("""
-            SELECT cp.id, cp.character_name, cp.gender, cp.spouse
+        own = await conn.fetch(f"""
+            SELECT cp.id, {_DOD_NAME_SQL} AS character_name, {_DOD_GENDER_SQL} AS gender, cp.spouse,
+                   ({_DOD_FREE_SQL} AND {_DOD_NOMARR_SQL}) AS free
             FROM character_profiles cp
-            WHERE cp.owner_player_id=$1
-            ORDER BY cp.character_name
+            WHERE cp.owner_player_id=$1 AND {_DOD_NOTWIN_SQL}
+            ORDER BY 2
         """, player["id"])
-        available = await conn.fetch("""
-            SELECT cp.id, cp.character_name, cp.house, p.id AS player_id,
+        available = await conn.fetch(f"""
+            SELECT cp.id, {_DOD_NAME_SQL} AS character_name, cp.house, p.id AS player_id,
                    p.username AS player_name, h.name AS house_name
             FROM character_profiles cp
             JOIN players p ON p.id=cp.owner_player_id AND p.is_active=TRUE
             LEFT JOIN houses h ON h.id=p.house_id
-            WHERE cp.gender='female' AND p.id<>$1
-              AND COALESCE(cp.spouse,'') IN ('','هنوز ازدواج نکرده','نیازمند تعیین','ثبت نشده')
-              AND NOT EXISTS (SELECT 1 FROM marriages m WHERE m.bride_profile_id=cp.id OR m.groom_profile_id=cp.id)
-            ORDER BY p.username, cp.character_name
+            WHERE {_DOD_FEMALE_SQL} AND p.id<>$1 AND {_DOD_FREE_SQL} AND {_DOD_NOMARR_SQL} AND {_DOD_NOTWIN_SQL}
+            ORDER BY p.username, 2
         """, player["id"])
+        if _dod_marriage_test():
+            _og = await conn.fetch(f"""
+                SELECT cp.id, {_DOD_NAME_SQL} AS character_name, 'male' AS gender, cp.spouse, TRUE AS free
+                FROM character_profiles cp
+                WHERE LOWER(COALESCE(cp.gender,'')) IN ('male','m','مرد')
+                  AND (cp.owner_player_id IS NULL OR NOT EXISTS (SELECT 1 FROM players pp WHERE pp.id=cp.owner_player_id AND pp.is_active=TRUE))
+                  AND {_DOD_FREE_SQL} AND {_DOD_NOMARR_SQL} AND {_DOD_NOTWIN_SQL}
+                ORDER BY cp.house, 2
+            """)
+            own = list(own) + list(_og)
+            _tb = await conn.fetch(f"""
+                SELECT cp.id, {_DOD_NAME_SQL} AS character_name, cp.house, NULL::bigint AS player_id,
+                       'آزمایشی' AS player_name, cp.house AS house_name
+                FROM character_profiles cp
+                WHERE {_DOD_FEMALE_SQL}
+                  AND (cp.owner_player_id IS NULL OR cp.owner_player_id=$1
+                       OR NOT EXISTS (SELECT 1 FROM players pp WHERE pp.id=cp.owner_player_id AND pp.is_active=TRUE))
+                  AND {_DOD_FREE_SQL} AND {_DOD_NOMARR_SQL} AND {_DOD_NOTWIN_SQL}
+                ORDER BY cp.house, 2
+            """, player["id"])
+            available = list(available) + list(_tb)
         inbox = await conn.fetch("""
             SELECT mp.id, mp.status, mp.created_at, mp.groom_profile_id,
-                   gp.character_name AS groom_name, gp.house AS groom_house,
+                   BTRIM(SPLIT_PART(gp.character_name,'|',1)) AS groom_name, gp.house AS groom_house,
                    mp.groom_player_id, p.username AS groom_player_name
             FROM marriage_proposals mp
             JOIN character_profiles gp ON gp.id=mp.groom_profile_id
@@ -1424,7 +1577,7 @@ async def marriage_handler(request):
             ORDER BY mp.created_at DESC
         """, player["id"])
         outbox = await conn.fetch("""
-            SELECT mp.id, mp.status, mp.created_at, bp.character_name AS bride_name,
+            SELECT mp.id, mp.status, mp.created_at, BTRIM(SPLIT_PART(bp.character_name,'|',1)) AS bride_name,
                    p.username AS bride_player_name
             FROM marriage_proposals mp
             JOIN character_profiles bp ON bp.id=mp.bride_profile_id
@@ -1433,7 +1586,7 @@ async def marriage_handler(request):
             ORDER BY mp.created_at DESC LIMIT 50
         """, player["id"])
         marriages = await conn.fetch("""
-            SELECT m.*, gp.character_name AS groom_name, bp.character_name AS bride_name,
+            SELECT m.*, BTRIM(SPLIT_PART(gp.character_name,'|',1)) AS groom_name, BTRIM(SPLIT_PART(bp.character_name,'|',1)) AS bride_name,
                    gh.name AS groom_house_name, bh.name AS bride_house_name
             FROM marriages m
             JOIN character_profiles gp ON gp.id=m.groom_profile_id
@@ -1457,7 +1610,7 @@ async def marriage_handler(request):
         """, player["id"])
         invitations = await conn.fetch("""
             SELECT wi.id, wi.response, wi.created_at, m.id AS marriage_id,
-                   gp.character_name AS groom_name, bp.character_name AS bride_name,
+                   BTRIM(SPLIT_PART(gp.character_name,'|',1)) AS groom_name, BTRIM(SPLIT_PART(bp.character_name,'|',1)) AS bride_name,
                    m.ceremony_level, m.ceremony_at, g.username AS groom_player_name,
                    b.username AS bride_player_name
             FROM wedding_invitations wi
@@ -1517,11 +1670,21 @@ async def marriage_proposal_create_handler(request):
                 return json_error("male_to_female_only",403)
             if bride["owner_player_id"]==player["id"]:
                 return json_error("cannot_propose_to_self")
+            if not bride["owner_player_id"] and _dod_marriage_test():
+                if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM marriages WHERE groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[]))",[groom_id,bride_id]):
+                    return json_error("character_already_married")
+                await conn.execute("CREATE TABLE IF NOT EXISTS marriage_test_log (marriage_id BIGINT, groom_profile_id BIGINT, bride_profile_id BIGINT, prev_groom_spouse TEXT, prev_bride_spouse TEXT, created_at TIMESTAMPTZ DEFAULT NOW())")
+                _mid = await conn.fetchval("INSERT INTO marriages (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id) VALUES ($1,$1,$2,$3) RETURNING id", player["id"], groom_id, bride_id)
+                await conn.execute("INSERT INTO marriage_test_log (marriage_id,groom_profile_id,bride_profile_id,prev_groom_spouse,prev_bride_spouse) VALUES ($1,$2,$3,$4,$5)", _mid, groom_id, bride_id, groom["spouse"], bride["spouse"])
+                await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", bride["character_name"], groom_id)
+                await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", groom["character_name"], bride_id)
+                await conn.execute("INSERT INTO marriage_proposals (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id,status,responded_at) VALUES ($1,$1,$2,$3,'accepted',NOW())", player["id"], groom_id, bride_id)
+                return web.json_response({"ok": True, "test": True, "status": "accepted", "marriage_id": int(_mid)})
             if not bride["owner_player_id"] or not await conn.fetchval(
                 "SELECT EXISTS(SELECT 1 FROM players WHERE id=$1 AND is_active=TRUE)",bride["owner_player_id"]
             ):
                 return json_error("bride_unavailable")
-            if str(groom["spouse"] or "") not in ("","هنوز ازدواج نکرده","نیازمند تعیین","ثبت نشده") or str(bride["spouse"] or "") not in ("","هنوز ازدواج نکرده","نیازمند تعیین","ثبت نشده"):
+            if str(groom["spouse"] or "") not in ("","هنوز ازدواج نکرده","نیازمند تعیین","ثبت نشده","نامشخص") or str(bride["spouse"] or "") not in ("","هنوز ازدواج نکرده","نیازمند تعیین","ثبت نشده","نامشخص"):
                 return json_error("character_already_married")
             exists=await conn.fetchval("""
                 SELECT EXISTS(SELECT 1 FROM marriages WHERE groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[]))
@@ -1542,49 +1705,111 @@ async def marriage_proposal_create_handler(request):
     return web.json_response({"ok":True,"proposal_id":int(row["id"])})
 
 
-async def marriage_proposal_respond_handler(request):
-    player=await get_authenticated_player(request)
+async def marriage_proposal_create_handler(request):
+    player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
-        return json_error("unauthorized",401)
+        return json_error("unauthorized", 401)
     try:
-        proposal_id=int(request.match_info["proposal_id"])
-        data=await request.json()
-        decision=str(data.get("decision","")).strip()
+        data = await request.json()
+        groom_id = int(data.get("groom_profile_id", 0))
+        bride_id = int(data.get("bride_profile_id", 0))
+    except Exception:
+        return json_error("invalid_proposal")
+    if groom_id <= 0 or bride_id <= 0 or groom_id == bride_id:
+        return json_error("invalid_proposal")
+    test = _dod_marriage_test()
+    async with request.app["db"].acquire() as conn:
+        async with conn.transaction():
+            groom = await conn.fetchrow("SELECT id,owner_player_id,character_name,gender,spouse FROM character_profiles WHERE id=$1 FOR UPDATE", groom_id)
+            bride = await conn.fetchrow("SELECT id,owner_player_id,character_name,gender,spouse FROM character_profiles WHERE id=$1 FOR UPDATE", bride_id)
+            if not groom or not bride:
+                return json_error("character_not_found", 404)
+            g_ok = str(groom["gender"] or "").lower() in ("male", "m", "مرد")
+            b_ok = str(bride["gender"] or "").lower() in ("female", "f", "زن", "مؤنث", "مونث")
+            if not (g_ok and b_ok):
+                return json_error("male_to_female_only", 403)
+            groom_free_owner = (not groom["owner_player_id"]) or (not await conn.fetchval("SELECT is_active FROM players WHERE id=$1", groom["owner_player_id"]))
+            if groom["owner_player_id"] != player["id"] and not (test and groom_free_owner):
+                return json_error("groom_not_owned", 403)
+            b_owner = bride["owner_player_id"]
+            b_active = bool(b_owner) and bool(await conn.fetchval("SELECT is_active FROM players WHERE id=$1", b_owner))
+            if b_owner == player["id"] and not test:
+                return json_error("cannot_propose_to_self")
+            if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM marriages WHERE groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[]))", [groom_id, bride_id]):
+                return json_error("character_already_married")
+            if not _dod_spouse_free(groom["spouse"]) or not _dod_spouse_free(bride["spouse"]):
+                return json_error("character_already_married")
+            if test and (b_owner == player["id"] or not b_active):
+                await conn.execute("CREATE TABLE IF NOT EXISTS marriage_test_log (marriage_id BIGINT, groom_profile_id BIGINT, bride_profile_id BIGINT, prev_groom_spouse TEXT, prev_bride_spouse TEXT, created_at TIMESTAMPTZ DEFAULT NOW())")
+                _bp = b_owner if b_active else player["id"]
+                _mid = await conn.fetchval("INSERT INTO marriages (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id) VALUES ($1,$2,$3,$4) RETURNING id", player["id"], _bp, groom_id, bride_id)
+                await conn.execute("INSERT INTO marriage_test_log (marriage_id,groom_profile_id,bride_profile_id,prev_groom_spouse,prev_bride_spouse) VALUES ($1,$2,$3,$4,$5)", _mid, groom_id, bride_id, groom["spouse"], bride["spouse"])
+                await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", _dod_pn(bride["character_name"]), groom_id)
+                await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", _dod_pn(groom["character_name"]), bride_id)
+                await conn.execute("INSERT INTO marriage_proposals (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id,status,responded_at) VALUES ($1,$2,$3,$4,'accepted',NOW())", player["id"], _bp, groom_id, bride_id)
+                return web.json_response({"ok": True, "test": True, "status": "accepted", "marriage_id": int(_mid)})
+            if not b_active:
+                return json_error("bride_unavailable")
+            if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM marriage_proposals WHERE status='pending' AND (groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[])))", [groom_id, bride_id]):
+                return json_error("proposal_already_pending")
+            row = await conn.fetchrow("INSERT INTO marriage_proposals (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id) VALUES ($1,$2,$3,$4) RETURNING id", player["id"], b_owner, groom_id, bride_id)
+    return web.json_response({"ok": True, "proposal_id": int(row["id"])})
+
+
+async def marriage_proposal_respond_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        proposal_id = int(request.match_info["proposal_id"])
+        data = await request.json()
+        decision = str(data.get("decision", "")).strip()
     except Exception:
         return json_error("invalid_response")
-    if decision not in ("accept","reject"):
+    if decision not in ("accept", "reject"):
         return json_error("invalid_response")
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
-            proposal=await conn.fetchrow("""
-                SELECT * FROM marriage_proposals WHERE id=$1 FOR UPDATE
-            """,proposal_id)
-            if not proposal or proposal["bride_player_id"]!=player["id"] or proposal["status"]!="pending":
-                return json_error("proposal_not_found_or_not_yours",404)
-            if decision=="reject":
-                await conn.execute("UPDATE marriage_proposals SET status='rejected',responded_at=NOW() WHERE id=$1",proposal_id)
-                return web.json_response({"ok":True,"status":"rejected"})
-            groom=await conn.fetchrow("SELECT character_name FROM character_profiles WHERE id=$1 FOR UPDATE",proposal["groom_profile_id"])
-            bride=await conn.fetchrow("SELECT character_name FROM character_profiles WHERE id=$1 FOR UPDATE",proposal["bride_profile_id"])
+            proposal = await conn.fetchrow("SELECT * FROM marriage_proposals WHERE id=$1 FOR UPDATE", proposal_id)
+            if not proposal or proposal["bride_player_id"] != player["id"] or proposal["status"] != "pending":
+                return json_error("proposal_not_found_or_not_yours", 404)
+            if decision == "reject":
+                await conn.execute("UPDATE marriage_proposals SET status='rejected',responded_at=NOW() WHERE id=$1", proposal_id)
+                return web.json_response({"ok": True, "status": "rejected"})
+            groom = await conn.fetchrow("SELECT character_name,owner_player_id,spouse FROM character_profiles WHERE id=$1 FOR UPDATE", proposal["groom_profile_id"])
+            bride = await conn.fetchrow("SELECT character_name,owner_player_id,spouse FROM character_profiles WHERE id=$1 FOR UPDATE", proposal["bride_profile_id"])
             if not groom or not bride:
                 return json_error("character_not_found")
-            already=await conn.fetchval("""
-                SELECT EXISTS(SELECT 1 FROM marriages WHERE groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[]))
-            """,[proposal["groom_profile_id"],proposal["bride_profile_id"]])
-            if already:
+            if groom["owner_player_id"] != proposal["groom_player_id"] or bride["owner_player_id"] != player["id"]:
+                await conn.execute("UPDATE marriage_proposals SET status='cancelled',responded_at=NOW() WHERE id=$1", proposal_id)
+                return json_error("proposal_outdated")
+            already = await conn.fetchval("SELECT EXISTS(SELECT 1 FROM marriages WHERE groom_profile_id=ANY($1::bigint[]) OR bride_profile_id=ANY($1::bigint[]))", [proposal["groom_profile_id"], proposal["bride_profile_id"]])
+            if already or not _dod_spouse_free(groom["spouse"]) or not _dod_spouse_free(bride["spouse"]):
                 return json_error("character_already_married")
-            marriage=await conn.fetchrow("""
-                INSERT INTO marriages (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id)
-                VALUES ($1,$2,$3,$4) RETURNING id
-            """,proposal["groom_player_id"],proposal["bride_player_id"],proposal["groom_profile_id"],proposal["bride_profile_id"])
-            await conn.execute("""
-                UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2
-            """,bride["character_name"],proposal["groom_profile_id"])
-            await conn.execute("""
-                UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2
-            """,groom["character_name"],proposal["bride_profile_id"])
-            await conn.execute("UPDATE marriage_proposals SET status='accepted',responded_at=NOW() WHERE id=$1",proposal_id)
-    return web.json_response({"ok":True,"status":"accepted","marriage_id":int(marriage["id"])})
+            marriage = await conn.fetchrow("INSERT INTO marriages (groom_player_id,bride_player_id,groom_profile_id,bride_profile_id) VALUES ($1,$2,$3,$4) RETURNING id", proposal["groom_player_id"], proposal["bride_player_id"], proposal["groom_profile_id"], proposal["bride_profile_id"])
+            gn, bn = _dod_pn(groom["character_name"]), _dod_pn(bride["character_name"])
+            await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", bn, proposal["groom_profile_id"])
+            await conn.execute("UPDATE character_profiles SET spouse=$1,updated_at=NOW() WHERE id=$2", gn, proposal["bride_profile_id"])
+            await _dod_sync_twins(conn, proposal["groom_profile_id"], bn)
+            await _dod_sync_twins(conn, proposal["bride_profile_id"], gn)
+            await conn.execute("UPDATE marriage_proposals SET status='accepted',responded_at=NOW() WHERE id=$1", proposal_id)
+            await conn.execute("UPDATE marriage_proposals SET status='cancelled',responded_at=NOW() WHERE status='pending' AND id<>$1 AND (groom_profile_id=ANY($2::bigint[]) OR bride_profile_id=ANY($2::bigint[]))", proposal_id, [proposal["groom_profile_id"], proposal["bride_profile_id"]])
+    return web.json_response({"ok": True, "status": "accepted", "marriage_id": int(marriage["id"])})
+
+
+async def marriage_proposal_cancel_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        proposal_id = int(request.match_info["proposal_id"])
+    except Exception:
+        return json_error("invalid_response")
+    async with request.app["db"].acquire() as conn:
+        result = await conn.execute("UPDATE marriage_proposals SET status='cancelled',responded_at=NOW() WHERE id=$1 AND groom_player_id=$2 AND status='pending'", proposal_id, player["id"])
+    if result.endswith(" 0"):
+        return json_error("proposal_not_found_or_not_yours", 404)
+    return web.json_response({"ok": True, "status": "cancelled"})
 
 
 async def marriage_ceremony_handler(request):
@@ -2121,6 +2346,238 @@ async def military_campaign_destination_handler(request):
         """,target,campaign_id,player["id"])
     if not row: return json_error("campaign_not_waiting_for_destination",404)
     return web.json_response({"ok":True,"campaign":dict(row)})
+
+
+# --- army snapshot + battle power calculator (patch_power) ---
+_ARMY_SNAP_READY = False
+_STAT_W = {"sword": (6, 7, 5), "spear": (5, 5, 6), "axe": (8, 4, 4), "mace": (7, 3, 6),
+           "daggers": (4, 9, 3), "bow": (5, 6, 2), "crossbow": (8, 3, 2)}
+_STAT_S = {"none": (0, 0, 0), "short": (0, 0, 2), "long": (0, -2, 4), "short_e": (0, 0, 3), "long_e": (0, -2, 5)}
+_STAT_H = {"none": (0, 0, 0), "horse_reg": (1, 3, 1), "horse_storm": (2, 4, 2)}
+
+
+def _troop_stats(w, s, h):
+    w = str(w or "")
+    e = w.endswith("_e")
+    ww = list(_STAT_W.get(w[:-2] if e else w, (0, 0, 0)))
+    if e:
+        ww[0] += 2
+        ww[2] += 1
+    ss = _STAT_S.get(str(s or "none"), (0, 0, 0))
+    hh = _STAT_H.get(str(h or "none"), (0, 0, 0))
+    return [max(0, ww[i] + ss[i] + hh[i]) for i in range(3)]
+
+
+def _clean_int(v, hi=100000000):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(hi, n))
+
+
+def _clean_str(v, n=40):
+    return str(v or "")[:n]
+
+
+def _clean_army_snapshot(data):
+    troops = []
+    raw = data.get("troops")
+    for t in (raw[:100] if isinstance(raw, list) else []):
+        if isinstance(t, dict):
+            troops.append({"category": _clean_str(t.get("category"), 12), "weaponId": _clean_str(t.get("weaponId")),
+                           "shieldId": _clean_str(t.get("shieldId") or "none"), "horseId": _clean_str(t.get("horseId") or "none"),
+                           "label": _clean_str(t.get("label"), 80), "count": _clean_int(t.get("count"))})
+
+    def cdict(v):
+        out = {}
+        if isinstance(v, dict):
+            for k, x in list(v.items())[:40]:
+                out[_clean_str(k, 30)] = _clean_int(x)
+        return out
+    queue = []
+    rq = data.get("trainQueue")
+    for x in (rq[:3] if isinstance(rq, list) else []):
+        if isinstance(x, dict):
+            try:
+                ends = float(x.get("ends") or 0)
+            except (TypeError, ValueError):
+                ends = 0.0
+            queue.append({"cat": _clean_str(x.get("cat"), 12), "w": _clean_str(x.get("w")), "s": _clean_str(x.get("s") or "none"),
+                          "h": _clean_str(x.get("h") or "none"), "q": _clean_int(x.get("q")), "ends": ends,
+                          "label": _clean_str(x.get("label"), 80)})
+    return {"troops": troops, "army": _clean_int(data.get("army")), "fleet": cdict(data.get("fleet")),
+            "siegeEquipment": cdict(data.get("siegeEquipment")), "trainQueue": queue}
+
+
+async def _ensure_army_snapshot_table(conn):
+    global _ARMY_SNAP_READY
+    if _ARMY_SNAP_READY:
+        return
+    await conn.execute("""CREATE TABLE IF NOT EXISTS house_army_snapshots (
+        house_id BIGINT PRIMARY KEY, snapshot JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    _ARMY_SNAP_READY = True
+
+
+async def my_army_snapshot_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    if (request.content_length or 0) > 65536:
+        return json_error("payload_too_large", 413)
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            return json_error("invalid_request")
+    except (ValueError, TypeError):
+        return json_error("invalid_request")
+    import json
+    snap = _clean_army_snapshot(data)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_army_snapshot_table(conn)
+        await conn.execute(
+            "INSERT INTO house_army_snapshots (house_id, snapshot, updated_at) VALUES ($1,$2::jsonb,NOW()) "
+            "ON CONFLICT (house_id) DO UPDATE SET snapshot=EXCLUDED.snapshot, updated_at=NOW()",
+            player["house_id"], json.dumps(snap, ensure_ascii=False))
+    return web.json_response({"ok": True})
+
+
+def _fa_num(x, nd=0):
+    s = f"{x:,.{nd}f}" if nd else f"{int(round(x)):,}"
+    return s.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+
+
+def _army_profile(snap, now_ms):
+    groups = {}
+
+    def add(w, s, h, n):
+        if n > 0:
+            groups[(str(w or ""), str(s or "none"), str(h or "none"))] = groups.get((str(w or ""), str(s or "none"), str(h or "none")), 0) + n
+    for t in (snap or {}).get("troops") or []:
+        add(t.get("weaponId"), t.get("shieldId"), t.get("horseId"), int(t.get("count") or 0))
+    for j in (snap or {}).get("trainQueue") or []:
+        try:
+            done = float(j.get("ends") or 0) <= now_ms
+        except (TypeError, ValueError):
+            done = False
+        if done:
+            add(j.get("w"), j.get("s"), j.get("h"), int(j.get("q") or 0))
+    total = sum(groups.values())
+    if total <= 0:
+        return {"total": 0, "power": 0.0, "endurance": 0.0}
+    ps = es = 0.0
+    for (w, s, h), n in groups.items():
+        st = _troop_stats(w, s, h)
+        ps += st[0] * n
+        es += st[2] * n
+    return {"total": total, "power": ps / total, "endurance": es / total}
+
+
+def _bclamp(v, lo=-0.5, hi=1.0):
+    return max(lo, min(hi, float(v or 0)))
+
+
+def _battle_report(a_name, d_name, a_prof, d_prof, a_buffs, d_buffs, a_count, d_count, a_age, d_age):
+    lines = []
+    warn = []
+    an = a_count if a_count is not None else a_prof["total"]
+    dn = d_count if d_count is not None else d_prof["total"]
+    atk = _bclamp((a_buffs or {}).get("army_attack"))
+    dfn = _bclamp((d_buffs or {}).get("army_defense"))
+    wall = _bclamp((d_buffs or {}).get("wall_strength"))
+    ra = an * (a_prof["power"] + a_prof["endurance"]) / 2 * (1 + atk)
+    rd = dn * (d_prof["power"] + d_prof["endurance"]) / 2 * (1 + dfn) * (1 + wall)
+    lines.append("⚔️ مهاجم: %s — %s نفر" % (a_name, _fa_num(an)))
+    lines.append("میانگین قدرت %s · استقامت %s · باف حمله %s٪" % (_fa_num(a_prof["power"], 1), _fa_num(a_prof["endurance"], 1), _fa_num(atk * 100)))
+    if a_prof.get("merc"):
+        lines.append("شامل %s مزدور اجاره‌ای" % _fa_num(a_prof["merc"]))
+    lines.append("امتیاز نبرد: %s" % _fa_num(ra))
+    lines.append("")
+    lines.append("🛡 مدافع: %s — %s نفر" % (d_name, _fa_num(dn)))
+    lines.append("میانگین قدرت %s · استقامت %s · باف دفاع %s٪ · دیوار %s٪" % (_fa_num(d_prof["power"], 1), _fa_num(d_prof["endurance"], 1), _fa_num(dfn * 100), _fa_num(wall * 100)))
+    if d_prof.get("merc"):
+        lines.append("شامل %s مزدور اجاره‌ای" % _fa_num(d_prof["merc"]))
+    lines.append("امتیاز نبرد: %s" % _fa_num(rd))
+    if a_prof["total"] <= 0:
+        warn.append("اطلاعات ارتش مهاجم (%s) ثبت نشده؛ بازیکن باید بازی را باز کند." % a_name)
+    if d_prof["total"] <= 0:
+        warn.append("اطلاعات ارتش مدافع (%s) ثبت نشده؛ بازیکن باید بازی را باز کند." % d_name)
+    for nm_, age in ((a_name, a_age), (d_name, d_age)):
+        if age is not None and age > 60:
+            warn.append("آخرین بروزرسانی ارتش %s حدود %s دقیقه پیش بوده است." % (nm_, _fa_num(age)))
+    suggestion = None
+    if ra > 0 and rd > 0:
+        r = ra / rd
+        k = max(r, 1 / r)
+        if r >= 1.15:
+            winner = "attacker"
+        elif r <= 1 / 1.15:
+            winner = "defender"
+        else:
+            winner = "draw"
+        kk = min(k, 10.0)
+        wf = max(0.03, min(0.35, 0.25 / kk))
+        lf = max(0.2, min(1.0, 0.35 * kk ** 0.5))
+        if winner == "attacker":
+            af, df = wf, lf
+        elif winner == "defender":
+            af, df = lf, wf
+        else:
+            af = df = 0.25
+        al, dl = int(round(an * af)), int(round(dn * df))
+        label = {"attacker": "پیروزی مهاجم", "defender": "پیروزی مدافع", "draw": "تساوی"}[winner]
+        lines.append("")
+        lines.append("نسبت امتیاز مهاجم به مدافع: %s" % _fa_num(r, 2))
+        lines.append("پیشنهاد: %s" % label)
+        lines.append("تلفات پیشنهادی: مهاجم %s · مدافع %s" % (_fa_num(al), _fa_num(dl)))
+        suggestion = {"winner": winner, "attacker_losses": al, "defender_losses": dl, "ratio": round(r, 3)}
+    else:
+        lines.append("")
+        lines.append("برای پیشنهاد نتیجه، اطلاعات ارتش هر دو طرف لازم است.")
+    for w_ in warn:
+        lines.append("⚠️ " + w_)
+    lines.append("")
+    lines.append("این عدد فقط راهنماست؛ نتیجهٔ نهایی را ادمین ثبت می‌کند.")
+    return {"report": "\n".join(lines), "suggestion": suggestion}
+
+
+async def admin_battle_power_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        ah = int(request.query.get("attacker_house"))
+        dh = int(request.query.get("defender_house"))
+        ac = request.query.get("attacker_count")
+        dc = request.query.get("defender_count")
+        ac = max(0, int(ac)) if ac not in (None, "") else None
+        dc = max(0, int(dc)) if dc not in (None, "") else None
+    except (TypeError, ValueError):
+        return json_error("invalid_request")
+    import time
+    from datetime import datetime, timezone
+    now_ms = time.time() * 1000
+    async with request.app["db"].acquire() as conn:
+        await _ensure_army_snapshot_table(conn)
+        rows = await conn.fetch("SELECT house_id, snapshot, updated_at FROM house_army_snapshots WHERE house_id = ANY($1::bigint[])", [ah, dh])
+        names = {int(r["id"]): r["name"] for r in await conn.fetch("SELECT id, name FROM houses WHERE id = ANY($1::bigint[])", [ah, dh])}
+        ab = await _house_hero_buffs(conn, ah)
+        db_ = await _house_hero_buffs(conn, dh)
+        mercs_ = await _active_mercs(conn, [ah, dh])
+    snaps = {int(r["house_id"]): (_json_object(r["snapshot"]), r["updated_at"]) for r in rows}
+
+    def prof(hid):
+        s, at = snaps.get(hid, ({}, None))
+        age = None
+        if at is not None:
+            age = int(max(0, (datetime.now(timezone.utc) - at).total_seconds()) // 60)
+        return _merge_merc_profile(_army_profile(s, now_ms), mercs_.get(hid)), age
+    ap, aage = prof(ah)
+    dp, dage = prof(dh)
+    out = _battle_report(names.get(ah, "مهاجم"), names.get(dh, "مدافع"), ap, dp, ab, db_, ac, dc, aage, dage)
+    return web.json_response({"ok": True, **out})
 
 
 async def admin_military_campaigns_handler(request):
@@ -2741,6 +3198,369 @@ async def admin_add_player_handler(request):
         return web.json_response({"ok": True, "player": dict(player), "profile_id": profile_id}, status=201)
     except asyncpg.UniqueViolationError:
         return json_error("telegram_id_exists", 409)
+
+
+
+# ===== JOIN: self-service house/character requests =====
+async def _ensure_join_tables(conn):
+    await conn.execute("""CREATE TABLE IF NOT EXISTS join_requests (
+        id BIGSERIAL PRIMARY KEY,
+        player_id BIGINT NOT NULL UNIQUE REFERENCES players(id) ON DELETE CASCADE,
+        character_id BIGINT NOT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT 'pending',
+        note TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        decided_at TIMESTAMPTZ)""")
+
+
+async def _auto_register_player(conn, telegram_id, tu):
+    import re as _re
+    base = _re.sub(r"\s+", "_", str(tu.get("username") or tu.get("first_name") or "").strip())[:40] or ("tg_%d" % telegram_id)
+    for name in (base, "%s_%d" % (base[:30], telegram_id % 100000), "tg_%d" % telegram_id):
+        exists = await conn.fetchval("SELECT 1 FROM players WHERE telegram_id=$1", telegram_id)
+        if exists:
+            break
+        pid = await conn.fetchval(
+            "INSERT INTO players (username, password_hash, telegram_id, role, house_id, is_active, created_at, is_super_admin) "
+            "VALUES ($1, '', $2, 'player', NULL, TRUE, NOW(), FALSE) ON CONFLICT DO NOTHING RETURNING id",
+            name, telegram_id)
+        if pid:
+            break
+    return await conn.fetchrow(
+        """SELECT p.id, p.username, p.telegram_id, p.role, p.house_id,
+                  COALESCE(NULLIF(p.castle_name, ''), h.castle) AS castle_name,
+                  h.name AS house_name, p.is_active, p.is_super_admin
+           FROM players p LEFT JOIN houses h ON h.id = p.house_id WHERE p.telegram_id = $1""", telegram_id)
+
+
+async def join_options_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if player.get("house_id"):
+        return json_error("already_in_house", 409)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        rows = await conn.fetch(
+            """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age, cp.biography, h.id AS house_id, h.name AS house_name, h.castle,
+                      (SELECT COUNT(*) FROM join_requests jr WHERE jr.character_id = cp.id AND jr.status = 'pending') AS pending
+               FROM character_profiles cp JOIN houses h ON h.name = cp.house
+               WHERE cp.owner_player_id IS NULL ORDER BY h.id, cp.id""")
+        krows = await conn.fetch(
+            """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age,
+                      (SELECT COUNT(*) FROM join_requests jr WHERE jr.character_id = cp.id AND jr.status = 'pending') AS pending
+               FROM character_profiles cp WHERE cp.owner_player_id IS NULL AND cp.house = 'شوالیه‌ها' ORDER BY cp.id""")
+        mine = await conn.fetchrow(
+            """SELECT jr.id, jr.character_id, jr.status, jr.note, cp.character_name, cp.house
+               FROM join_requests jr LEFT JOIN character_profiles cp ON cp.id = jr.character_id WHERE jr.player_id = $1""",
+            player["id"])
+    houses = {}
+    for r in rows:
+        h = houses.setdefault(int(r["house_id"]), {"id": int(r["house_id"]), "name": r["house_name"], "castle": r["castle"], "characters": []})
+        h["characters"].append({"id": int(r["id"]), "name": r["character_name"], "title": r["title"] or "", "gender": r["gender"],
+                                "age": r["age"] or "", "pending": int(r["pending"]),
+                                "bio": ("" if "هنوز توسط مدیر بازی ثبت نشده" in str(r["biography"] or "") else " ".join(str(r["biography"] or "").split())[:700])})
+    out_mine = None
+    if mine:
+        out_mine = {"status": mine["status"], "note": mine["note"], "character_id": int(mine["character_id"]),
+                    "character_name": mine["character_name"], "house": mine["house"]}
+    knights = [{"id": int(k["id"]), "name": k["character_name"], "title": k["title"] or "", "gender": k["gender"], "pending": int(k["pending"])} for k in krows]
+    return web.json_response({"ok": True, "username": player["username"], "houses": list(houses.values()), "knights": knights, "mine": out_mine})
+
+
+async def join_request_create_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if player.get("house_id"):
+        return json_error("already_in_house", 409)
+    try:
+        data = await request.json()
+        cid = int(data.get("character_id", 0))
+    except Exception:
+        return json_error("invalid_request")
+    if cid <= 0:
+        return json_error("invalid_request")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        cp = await conn.fetchrow(
+            "SELECT cp.id, cp.owner_player_id FROM character_profiles cp LEFT JOIN houses h ON h.name = cp.house WHERE cp.id = $1 AND (h.id IS NOT NULL OR cp.house = 'شوالیه‌ها')", cid)
+        if not cp:
+            return json_error("character_not_found", 404)
+        if cp["owner_player_id"] is not None:
+            return json_error("character_taken", 409)
+        await conn.execute(
+            """INSERT INTO join_requests (player_id, character_id, status, note, created_at, decided_at)
+               VALUES ($1, $2, 'pending', NULL, NOW(), NULL)
+               ON CONFLICT (player_id) DO UPDATE SET character_id = EXCLUDED.character_id, status = 'pending',
+                   note = NULL, created_at = NOW(), decided_at = NULL""",
+            player["id"], cid)
+        # DODJOINNOTIFY
+        globals()["_DOD_POOL"] = request.app["db"]
+        try:
+            _cn = await conn.fetchrow("SELECT character_name, house FROM character_profiles WHERE id = $1", cid)
+            _tg = player.get("telegram_id")
+            if _tg and _cn:
+                await bot.send_message(
+                    int(_tg),
+                    "⏳ درخواست تو ثبت شد\n\nکرکتر: %s\nخاندان: %s\n\nمنتظر تأیید ادمین باش. تا قبل از تأیید می‌توانی درخواستت را لغو کنی." % (_cn["character_name"], _cn["house"] or ""),
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                        InlineKeyboardButton(text="❌ لغو درخواست", callback_data="joincancel:%d" % cid)]]))
+        except Exception as _e:
+            print("join notify failed:", _e)
+    return web.json_response({"ok": True})
+
+
+# DODHOUSELEAVE
+async def house_leave_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    async with request.app["db"].acquire() as conn:
+        async with conn.transaction():
+            await conn.execute("UPDATE character_profiles SET owner_player_id = NULL, updated_at = NOW() WHERE owner_player_id = $1", player["id"])
+            await conn.execute("UPDATE players SET house_id = NULL WHERE id = $1", player["id"])
+            await conn.execute("DELETE FROM join_requests WHERE player_id = $1", player["id"])
+    return web.json_response({"ok": True})
+
+
+# DODJOINTEXT
+_DOD_HOUSE_LINES = {
+    "آرین": "کوه‌ها و ابرها پشتیبان توست؛ ایری هرگز به دست دشمن نیفتاده و نشان ماه و شاهین، هر که را به دره بنگرد از غرور سرنگون می‌کند.",
+    "آلیرین": "دورن در خون توست؛ خورشیدی که می‌سوزاند و نیزه‌ای که نمی‌شکند.",
+    "آمبر": "آمبرها در برابر هیچ‌کس سر خم نکرده‌اند و زنجیر نمی‌شناسند؛ شمال به غرور تو نگاه می‌کند.",
+    "استارک": "زمستان می‌آید. نام گرگ‌ها بر تو سنگین است و شمال هیچ‌گاه فراموش نمی‌کند.",
+    "بارثیون": "طوفان تو را زاده است؛ استورم‌زند هرگز سقوط نکرده و تو وارث آن غرور خشمگینی.",
+    "برکن": "اسب سرخ و کینه‌های کهن؛ استون‌هج بر سنگ ایستاده و سنگ هرگز فراموش نمی‌کند.",
+    "بلکتاید": "با دریا پیمان بسته‌ای؛ نامت را در باد و موج خواهند خواند.",
+    "بلکوود": "کلاغ‌ها بر درخت سفید می‌نشینند و رودها را می‌پایند؛ بلک‌وودها هرگز شمشیر را زمین نگذاشته‌اند.",
+    "تارباک": "تارباک‌هال از قدیمی‌ترین سنگ‌های غرب است؛ نامی که حتی شیرها به آن احترام می‌گذارند.",
+    "تارلی": "نیزه‌داران هورن‌هیل وفاداری را با شمشیر ثابت می‌کنند؛ تو هم چنین خواهی کرد.",
+    "تارگرین": "خون اژدها در رگ‌هایت می‌جوشد؛ آتش و خون شعار توست و تقدیر تو.",
+    "تالی": "رودخانه‌ها نام تو را می‌خوانند؛ ریوران بر سه‌شاخه ایستاده و تو نگهبان آنی.",
+    "تایرل": "گل‌های رز می‌شکفند و بر ریچ سایه می‌افکنند؛ ثروت، زیبایی و خارهایی که هیچ‌کس نمی‌بیند.",
+    "دارکلین": "داسکندیل بر دروازه‌ی پادشاهی نگهبانی می‌دهد؛ نامی که بارها آزموده شده است.",
+    "داستین": "باروتون در سرمای شمال ایستاده؛ داستین‌ها نمی‌شکنند، فقط می‌ایستند.",
+    "دانداریون": "رعد و طوفان در خون توست؛ ستاره‌ی بنفش را بی‌پروا بر دوش می‌کشی.",
+    "دروم": "جزایر آهنین پیر و بی‌رحم‌اند؛ آنچه مرده است هرگز نمی‌میرد.",
+    "دین": "ستاره‌ی صبح بر فراز دورن می‌درخشد؛ شمشیر باستانی خاندانت را با افتخار حمل کن.",
+    "ردواین": "تاکستان‌های آربور و ناوگانی بی‌پایان؛ شرابی که شاهان نوشیدند و دریایی که ثروت می‌آورد.",
+    "رویس": "برنز باستانی و رون‌ها؛ ران‌استون هر طوفانی را دیده و هنوز ایستاده است.",
+    "سیلتیگار": "جزیره‌ی پنجه و خرچنگ‌هایش؛ از قدیمی‌ترین یاران تارگرین‌ها و در حافظه‌ی دریا جاودان.",
+    "سلتیگار": "جزیره‌ی پنجه و خرچنگ‌هایش؛ از قدیمی‌ترین یاران تارگرین‌ها و در حافظه‌ی دریا جاودان.",
+    "سوان": "قوها بر آب می‌رانند؛ سوان‌ها در مرز طوفان صبور و استوارند.",
+    "فاولر": "اسکای‌ریچ بلند و بی‌رقیب است؛ روباهی که هر دام را پیش از افتادن می‌بیند.",
+    "فری": "پل‌ها در دست توست؛ هر که بخواهد عبور کند باید با تو سخن بگوید.",
+    "فل": "هلال ماه بر کاج‌های غرب؛ سکوت و سرسختی در خون فل‌هاست.",
+    "لفورد": "گلدن‌توس زیر خورشید و طلا؛ ثروت و هوشیاری میراث توست.",
+    "لنیستر": "یک لنیستر همیشه بدهی‌اش را می‌پردازد؛ شیر طلایی کسترلی‌راک، ثروت و غرور یک سرزمین.",
+    "مارتل": "نه خم شده، نه شکسته، نه گسسته؛ خورشید و نیزه‌ی دورن بر سینه‌ی توست.",
+    "مارکبراند": "اشمارک در مرز آماده‌ی هر یورش است؛ درخت شعله‌ور خاندانت هیچ‌گاه خاموش نمی‌شود.",
+    "ماربراند": "اشمارک در مرز آماده‌ی هر یورش است؛ درخت شعله‌ور خاندانت هیچ‌گاه خاموش نمی‌شود.",
+    "مالیستر": "عقاب بنفش سی‌گارد بر دریای غرب فرمان می‌راند؛ مرزبانی که هیچ‌گاه نمی‌خوابد.",
+    "مورمونت": "خرس بر جزیره‌ی دورافتاده می‌ایستد؛ سخت‌ترین مردان شمال به پیمان تو وفادارند.",
+    "هارلاو": "ده برج بر دریا؛ داس هارلاوها بر هر چه نرم است می‌برد.",
+    "هانتر": "تیرها و کمان لانگ‌بو؛ در کوهستان هر نشانه‌ای شکار توست.",
+    "هایتاور": "برج با شعله‌ی سبز بر بلندی اولدتاون؛ دانش، ایمان و قدرت در یک نام.",
+    "ولاریون": "مار دریایی بر هر موجی سوار است؛ ثروت دریا و نیروی ناوگان در دست توست.",
+    "وینوود": "بلوط آهنین دره از باد نمی‌ترسد و ریشه‌هایش در زمین سخت است.",
+    "کارستارک": "خورشید سفید بر شمال؛ شاخه‌ای از گرگ‌ها که سخت‌تر از خود گرگ می‌ایستد.",
+    "کارون": "نایت‌سانگ و آواز بلبل‌ها؛ نگهبان مرز دورن و طوفان.",
+    "کراکهال": "گراز راه‌راه، ضیافت و شمشیر؛ کراکهال هم میزبان است و هم شکارچی.",
+    "کریکهال": "گراز راه‌راه، ضیافت و شمشیر؛ کراکهال هم میزبان است و هم شکارچی.",
+    "کوربری": "کلاغ‌ها و دل‌های خونین؛ هارتس‌هوم بر تیغ شمشیری نامدار ایستاده است.",
+    "گریجوی": "ما نمی‌کاریم؛ هشت‌پای زرد جزایر آهنین بر دریا فرمان می‌راند.",
+    "گودبروتر": "شاخ سیاه گریت‌ویک؛ دریا و طوفان تو را می‌خوانند.",
+    "یرونوود": "دروازه‌ی آهنی یرنوود؛ تبار پادشاهان قدیم و غرور دورنی.",
+    "یرنوود": "دروازه‌ی آهنی یرنوود؛ تبار پادشاهان قدیم و غرور دورنی.",
+}
+_DOD_CLOSERS = {
+    ("m", "ruler"): "تاجی که بر سر می‌گذاری از آهن سنگین‌تر است و تاریخ از شمشیر بی‌رحم‌تر. نامت را بر خاک و خون بنویس. 🔥",
+    ("m", "royal"): "خون شاهان در رگ‌های توست؛ تاج‌وتخت یا گور، میان این دو راه سومی نیست. 🔥",
+    ("m", "rider"): "آسمان از آنِ توست و اژدهایت منتظر فرمان است. بسوزان یا بسوز. 🐉",
+    ("m", "knight"): "سوگندت را با شمشیر نگه دار؛ شرافت تنها چیزی است که مرگ نمی‌برد. ⚔️",
+    ("m", "member"): "در سایه‌ی نام خاندانت قدم می‌زنی؛ وقت آن است که ثابت کنی شایسته‌ی آنی. ⚔️",
+    ("f", "ruler"): "تاج بر سر زنان سنگین‌تر است، چون جهان بیش‌تر از آنان انتظار دارد و کم‌تر می‌بخشد. با خرد فرمان بده و با اراده بایست؛ تاریخ نام تو را هم خواهد نوشت. 👑",
+    ("f", "royal"): "خون اژدها در رگ‌های تو هم می‌جوشد. دشمن بسیار است و دروغ بسیار، اما آتش جنسیت نمی‌شناسد. 🔥",
+    ("f", "rider"): "اژدها فقط از کسی اطاعت می‌کند که هم بترساند و هم دوست بدارد. آسمان خالی است؛ آن را از آنِ خود کن. 🐉",
+    ("f", "knight"): "شمشیر در دست تو سخن را کوتاه می‌کند. سوگندت را نگه دار و راه خودت را برو. ⚔️",
+    ("f", "member"): "پشت دیوارهای قلعه نبرد دیگری هم جریان دارد، با نجوا و نامه و لبخند. تو برای هر دو آماده‌ای؛ از هیچ‌کدام نترس. 🌹",
+}
+def _dod_epic_text(c, house_name, cid):
+    def g(k):
+        try:
+            return c[k]
+        except Exception:
+            return None
+    name = (g("character_name") or "").split("|")[0].strip()
+    fem = (g("gender") or "") == "female"
+    gk = "f" if fem else "m"
+    title = (g("title") or "").strip()
+    hnorm = (g("house") or house_name or "").replace("‌", "").replace(" ", "").replace("خاندان", "")
+    if any(w in title for w in ("اژدهاسوار",)):
+        role = "rider"
+    elif "شوالیه" in title:
+        role = "knight"
+    elif any(w in title for w in ("ملکه", "پادشاه", "شاهزاده", "مدعی")):
+        role = "royal"
+    elif any(w in title for w in ("لرد", "بانو", "آرکون", "تریارک", "پرنس", "فرمانروا", "مگیستر", "خال", "دریاسالار", "سی‌لرد")):
+        role = "ruler"
+    else:
+        role = "member"
+    t = "🐉 ✦ ✦ ✦ 🐉\n«آتش و خون»\n\n"
+    if fem:
+        t += "دعوتت شنیده شد.\nنامت در طومار خاندان نوشته شد؛ و شورا، که کم‌تر زنی را پذیرفته، تو را پذیرفت.\n\n"
+        t += "🌹 از این لحظه تو «%s» هستی\n" % name
+    else:
+        t += "دعوتت شنیده شد.\nنامت در طومار خاندان نوشته شد و مهر شورا پایش خورد.\n\n"
+        t += "⚔️ از این لحظه تو «%s» هستی\n" % name
+    hn = house_name or g("house") or ""
+    if title and title != "بدون سمت":
+        t += "🏰 %s · خاندان %s\n\n" % (title, hn)
+    else:
+        t += "🏰 خاندان %s\n\n" % hn
+    if g("epic_line"):
+        t += "❝ %s ❞\n\n" % g("epic_line")
+    hl = _DOD_HOUSE_LINES.get(hnorm)
+    if hl:
+        t += hl + "\n\n"
+    t += _DOD_CLOSERS[(gk, role)]
+    return t
+
+
+async def join_request_cancel_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        await conn.execute("DELETE FROM join_requests WHERE player_id = $1 AND status = 'pending'", player["id"])
+    return web.json_response({"ok": True})
+
+
+async def admin_join_requests_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        rows = await conn.fetch(
+            """SELECT jr.id, jr.player_id, jr.character_id, jr.created_at, p.username, p.telegram_id,
+                      cp.character_name, cp.house AS house_name, cp.owner_player_id,
+                      (SELECT COUNT(*) FROM join_requests j2 WHERE j2.character_id = jr.character_id AND j2.status = 'pending') AS competitors
+               FROM join_requests jr
+               JOIN players p ON p.id = jr.player_id
+               LEFT JOIN character_profiles cp ON cp.id = jr.character_id
+               WHERE jr.status = 'pending' AND p.house_id IS NULL ORDER BY jr.created_at""")
+        free = await conn.fetch("SELECT id, character_name, house FROM character_profiles WHERE owner_player_id IS NULL AND house IS NOT NULL ORDER BY id")
+        hlist = await conn.fetch("SELECT id, name FROM houses ORDER BY id")
+    alts = {}
+    for f in free:
+        alts.setdefault(f["house"], []).append({"id": int(f["id"]), "name": f["character_name"]})
+    items = []
+    for r in rows:
+        items.append({"id": int(r["id"]), "player_id": int(r["player_id"]), "username": r["username"],
+                      "telegram_id": r["telegram_id"], "character_id": int(r["character_id"]),
+                      "character_name": r["character_name"], "house": r["house_name"],
+                      "taken": r["owner_player_id"] is not None, "competitors": int(r["competitors"]), "knight": r["house_name"] == "شوالیه‌ها",
+                      "at": r["created_at"].isoformat(), "alts": alts.get(r["house_name"], [])})
+    return web.json_response({"ok": True, "items": items, "houses": [{"id": int(x["id"]), "name": x["name"]} for x in hlist]})
+
+
+async def admin_join_approve_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        rid = int(request.match_info["req_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_request")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    override = None
+    try:
+        if data.get("character_id") not in (None, ""):
+            override = int(data.get("character_id"))
+    except (ValueError, TypeError):
+        return json_error("invalid_request")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(739201847)")
+            req = await conn.fetchrow("SELECT id, player_id, character_id, status FROM join_requests WHERE id = $1 FOR UPDATE", rid)
+            if not req:
+                return json_error("request_not_found", 404)
+            if req["status"] != "pending":
+                return json_error("request_not_pending", 409)
+            cid = override or int(req["character_id"])
+            cp = await conn.fetchrow("SELECT id, character_name, owner_player_id, house FROM character_profiles WHERE id = $1 FOR UPDATE", cid)
+            if not cp:
+                return json_error("character_not_found", 404)
+            if cp["owner_player_id"] is not None:
+                return json_error("profile_already_assigned", 409)
+            if cp["house"] == "شوالیه‌ها":
+                try:
+                    sel_h = int(data.get("house_id"))
+                except (ValueError, TypeError):
+                    return json_error("house_required", 400)
+                h = await conn.fetchrow("SELECT id, castle FROM houses WHERE id = $1", sel_h)
+            else:
+                h = await conn.fetchrow("SELECT id, castle FROM houses WHERE name = $1", cp["house"])
+            if not h:
+                return json_error("house_not_found", 404)
+            pl = await conn.fetchrow("SELECT id, house_id FROM players WHERE id = $1 FOR UPDATE", req["player_id"])
+            if not pl:
+                return json_error("player_not_found", 404)
+            if pl["house_id"]:
+                return json_error("already_in_house", 409)
+            new_name = None
+            nm = str(cp["character_name"] or "")
+            if 0 < len(nm) <= 50 and not await conn.fetchval("SELECT 1 FROM players WHERE username = $1 AND id <> $2", nm, pl["id"]):
+                new_name = nm
+            await conn.execute(
+                "UPDATE players SET house_id = $1, castle_name = $2, username = COALESCE($3, username) WHERE id = $4",
+                h["id"], h["castle"], new_name, pl["id"])
+            await conn.execute("UPDATE character_profiles SET owner_player_id = $1, updated_at = NOW() WHERE id = $2", pl["id"], cid)
+            await conn.execute("UPDATE join_requests SET status = 'approved', character_id = $1, decided_at = NOW() WHERE id = $2", cid, rid)
+            await conn.execute(
+                "UPDATE join_requests SET status = 'rejected', note = $1, decided_at = NOW() WHERE status = 'pending' AND character_id = $2 AND id <> $3",
+                "این کرکتر به بازیکن دیگری داده شد؛ کرکتر دیگری انتخاب کن.", cid, rid)
+            # DODJOINAPPR
+            try:
+                _tg = await conn.fetchval("SELECT telegram_id FROM players WHERE id = $1", pl["id"])
+                _c = await conn.fetchrow("SELECT character_name, epic_line, gender, house, title, location FROM character_profiles WHERE id = $1", cid)
+                _hn = await conn.fetchval("SELECT name FROM houses WHERE id = $1", h["id"])
+                if _tg and _c:
+                    _txt = _dod_epic_text(_c, _hn, cid)
+                    await bot.send_message(int(_tg), _txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                        InlineKeyboardButton(text="🚪 انصراف از این کرکتر", callback_data="joinleave:%d" % cid)]]))
+            except Exception as _e:
+                print("join approve notify failed:", _e)
+    return web.json_response({"ok": True})
+
+
+async def admin_join_reject_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        rid = int(request.match_info["req_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_request")
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    note = str(data.get("note") or "درخواست رد شد؛ کرکتر دیگری انتخاب کن.")[:300]
+    async with request.app["db"].acquire() as conn:
+        await _ensure_join_tables(conn)
+        r = await conn.execute(
+            "UPDATE join_requests SET status = 'rejected', note = $1, decided_at = NOW() WHERE id = $2 AND status = 'pending'", note, rid)
+    if r.endswith(" 0"):
+        return json_error("request_not_found", 404)
+    return web.json_response({"ok": True})
 
 
 async def mail_players_handler(request):
@@ -3467,6 +4287,641 @@ async def trade_contracts_handler(request):
     return web.json_response({"ok": True, "contracts": contracts})
 
 
+MERC_UNITS = {
+    "stepstones_raider": {"label": "راهزن پیاده سنگ‌های پله", "seller": "سنگ‌های پله", "power": 55, "speed": 50, "endurance": 55},
+    "stepstones_sea_archer": {"label": "تیرانداز دریایی سنگ‌های پله", "seller": "سنگ‌های پله", "power": 60, "speed": 45, "endurance": 45},
+    "dothraki_rider": {"label": "سوارکار دوتراکی", "seller": "دوتراکی", "power": 70, "speed": 90, "endurance": 60},
+    "dothraki_horse_archer": {"label": "تیرانداز سواره دوتراکی", "seller": "دوتراکی", "power": 72, "speed": 88, "endurance": 50},
+}
+_MERC_READY = False
+
+
+async def _ensure_merc_tables(conn):
+    global _MERC_READY
+    if _MERC_READY:
+        return
+    await conn.execute("""CREATE TABLE IF NOT EXISTS merc_offers (
+        id BIGSERIAL PRIMARY KEY,
+        seller_house_id BIGINT NOT NULL,
+        seller_player_id BIGINT,
+        unit_key VARCHAR(40) NOT NULL,
+        unit_count INTEGER NOT NULL CHECK (unit_count BETWEEN 1 AND 5000),
+        price_coins BIGINT NOT NULL CHECK (price_coins >= 0),
+        days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 60),
+        status VARCHAR(12) NOT NULL DEFAULT 'open',
+        buyer_house_id BIGINT,
+        buyer_player_id BIGINT,
+        hired_at TIMESTAMPTZ,
+        ends_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    await conn.execute("CREATE INDEX IF NOT EXISTS merc_offers_idx ON merc_offers (status, seller_house_id, buyer_house_id)")
+    _MERC_READY = True
+
+
+async def _merc_pay(conn, buyer_id, seller_id, amount):
+    import json
+    rows = {}
+    for hid in sorted({int(buyer_id), int(seller_id)}):
+        r = await conn.fetchrow("SELECT game_state, resources FROM houses WHERE id=$1 FOR UPDATE", hid)
+        if not r:
+            return "house_not_found"
+        st = _json_object(r["game_state"])
+        stored = _json_object(r["resources"])
+        res = _canonical_house_resources(stored, st.get("resources"))
+        rows[hid] = (st, stored, res)
+    bres = rows[int(buyer_id)][2]
+    have = max(0, int(bres.get("coins", 0) or 0))
+    if have < amount:
+        return "not_enough_coins"
+    bres["coins"] = have - amount
+    sres = rows[int(seller_id)][2]
+    sres["coins"] = max(0, int(sres.get("coins", 0) or 0)) + amount
+    for hid, (st, stored, res) in rows.items():
+        st["resources"] = res
+        stored["coins"] = res["coins"]
+        await conn.execute(
+            "UPDATE houses SET game_state=$1::jsonb, resources=$2::jsonb, game_state_updated_at=NOW() WHERE id=$3",
+            json.dumps(st, ensure_ascii=False), json.dumps(stored, ensure_ascii=False), hid)
+    return None
+
+
+async def _active_mercs(conn, house_ids):
+    await _ensure_merc_tables(conn)
+    rows = await conn.fetch(
+        "SELECT buyer_house_id AS hid, unit_key, unit_count FROM merc_offers "
+        "WHERE status='hired' AND ends_at > NOW() AND buyer_house_id = ANY($1::bigint[])",
+        [int(x) for x in house_ids])
+    out = {}
+    for r in rows:
+        out.setdefault(int(r["hid"]), []).append((r["unit_key"], int(r["unit_count"])))
+    return out
+
+
+def _merge_merc_profile(prof, mercs):
+    if not mercs:
+        return prof
+    tot = prof["total"]
+    ps = prof["power"] * tot
+    es = prof["endurance"] * tot
+    extra = 0
+    for k, n in mercs:
+        u = MERC_UNITS.get(k)
+        if not u or n <= 0:
+            continue
+        tot += n
+        extra += n
+        ps += u["power"] * n
+        es += u["endurance"] * n
+    if tot <= 0 or extra <= 0:
+        return prof
+    return {"total": tot, "power": ps / tot, "endurance": es / tot, "merc": extra}
+
+
+async def merc_overview_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    hid = int(player["house_id"])
+    hname = str(player.get("house_name") or "")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_merc_tables(conn)
+        rows = await conn.fetch(
+            "SELECT o.id, o.seller_house_id, o.unit_key, o.unit_count, o.price_coins, o.days, o.status, "
+            "o.buyer_house_id, o.ends_at, sh.name AS seller_name, bh.name AS buyer_name "
+            "FROM merc_offers o JOIN houses sh ON sh.id=o.seller_house_id "
+            "LEFT JOIN houses bh ON bh.id=o.buyer_house_id "
+            "WHERE o.status='open' OR (o.status='hired' AND o.ends_at > NOW() AND (o.seller_house_id=$1 OR o.buyer_house_id=$1)) "
+            "ORDER BY o.id DESC LIMIT 200", hid)
+    import time
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    offers, mine, hires = [], [], []
+    for r in rows:
+        u = MERC_UNITS.get(r["unit_key"]) or {"label": r["unit_key"]}
+        item = {"id": int(r["id"]), "unit_key": r["unit_key"], "label": u["label"], "count": int(r["unit_count"]),
+                "price": int(r["price_coins"]), "days": int(r["days"]), "status": r["status"],
+                "seller": r["seller_name"], "buyer": r["buyer_name"], "hours_left": None}
+        if r["ends_at"] is not None:
+            item["hours_left"] = max(0, int((r["ends_at"] - now).total_seconds() // 3600))
+        if int(r["seller_house_id"]) == hid:
+            mine.append(item)
+        elif r["status"] == "open":
+            offers.append(item)
+        if r["status"] == "hired" and r["buyer_house_id"] is not None and int(r["buyer_house_id"]) == hid:
+            hires.append(item)
+    sell_units = [{"key": k, "label": v["label"]} for k, v in MERC_UNITS.items() if v["seller"] == hname]
+    return web.json_response({"ok": True, "can_sell": bool(sell_units), "sell_units": sell_units,
+                              "offers": offers, "mine": mine, "hires": hires})
+
+
+async def merc_offer_create_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    try:
+        data = await request.json()
+        unit_key = str(data.get("unit_key", "")).strip()
+        count = int(data.get("count", 0))
+        price = int(data.get("price", -1))
+        days = int(data.get("days", 0))
+    except (ValueError, TypeError):
+        return json_error("invalid_offer")
+    unit = MERC_UNITS.get(unit_key)
+    if not unit or unit["seller"] != str(player.get("house_name") or ""):
+        return json_error("not_allowed_to_sell_unit", 403)
+    if not (1 <= count <= 5000 and 0 <= price <= 1000000000 and 1 <= days <= 60):
+        return json_error("invalid_offer")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_merc_tables(conn)
+        open_n = await conn.fetchval("SELECT COUNT(*) FROM merc_offers WHERE seller_house_id=$1 AND status='open'", player["house_id"])
+        if int(open_n or 0) >= 10:
+            return json_error("too_many_open_offers", 409)
+        oid = await conn.fetchval(
+            "INSERT INTO merc_offers (seller_house_id, seller_player_id, unit_key, unit_count, price_coins, days) "
+            "VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+            player["house_id"], player["id"], unit_key, count, price, days)
+    return web.json_response({"ok": True, "offer_id": int(oid)})
+
+
+async def merc_hire_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    try:
+        oid = int(request.match_info["offer_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_offer")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_merc_tables(conn)
+        async with conn.transaction():
+            o = await conn.fetchrow("SELECT * FROM merc_offers WHERE id=$1 FOR UPDATE", oid)
+            if not o:
+                return json_error("offer_not_found", 404)
+            if o["status"] != "open":
+                return json_error("offer_not_open", 409)
+            if int(o["seller_house_id"]) == int(player["house_id"]):
+                return json_error("cannot_hire_own_offer", 409)
+            err = await _merc_pay(conn, player["house_id"], o["seller_house_id"], int(o["price_coins"]))
+            if err:
+                return json_error(err, 409)
+            await conn.execute(
+                "UPDATE merc_offers SET status='hired', buyer_house_id=$1, buyer_player_id=$2, hired_at=NOW(), "
+                "ends_at=NOW() + make_interval(days => $3) WHERE id=$4",
+                player["house_id"], player["id"], int(o["days"]), oid)
+    return web.json_response({"ok": True})
+
+
+async def merc_offer_cancel_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        oid = int(request.match_info["offer_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_offer")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_merc_tables(conn)
+        res = await conn.execute(
+            "UPDATE merc_offers SET status='cancelled' WHERE id=$1 AND seller_house_id=$2 AND status='open'",
+            oid, player.get("house_id"))
+    if res.endswith(" 0"):
+        return json_error("offer_not_found_or_not_open", 404)
+    return web.json_response({"ok": True})
+
+
+SEA_PORTS = {
+    'وینترفل': (26, 6),
+    'کارهولد': (28, 2),
+    'باروتون': (33, 4),
+    'لست هرت': (34, 3),
+    'ایری': (32, 30),
+    'رانستون': (30, 40),
+    'هارتس هوم': (34, 38),
+    'پایک': (8, 22),
+    'ده برج': (7, 25),
+    'گریت ویک': (6, 24),
+    'بلک\u200cتاید': (9, 30),
+    'ریوران': (15, 36),
+    'تویینز': (16, 30),
+    'استون هِج': (14, 50),
+    'ریون\u200cتری هال': (12, 38),
+    'کسترلی راک': (10, 45),
+    'کراکهال': (12, 47),
+    'گلدن توث': (11, 44),
+    'کینگزلندینگ': (30, 58),
+    'کلاو آیل': (36, 52),
+    'دریفت\u200cمارک': (40, 60),
+    'دانسکندیل': (33, 62),
+    'استورمزاند': (38, 68),
+    'نایت\u200cسانگ': (36, 66),
+    'فل\u200cوود هال': (35, 70),
+    'استون\u200cهلم': (36, 64),
+    'های\u200cگاردن': (12, 70),
+    'آربور': (5, 78),
+    'اولدتاون': (10, 80),
+    'هورن هیل': (16, 75),
+    'سان\u200cاسپیر': (40, 100),
+    'استارفال': (30, 98),
+    'یرونوود': (25, 98),
+    'گادزگریس': (35, 97),
+    'اسکای\u200cریچ': (28, 95),
+    'براووس': (70, 18),
+    'پنتوس': (68, 42),
+    'تایروش': (72, 62),
+    'لیس': (76, 70),
+    'میر': (62, 78),
+    'ولانتیس': (95, 105),
+    'سنگ\u200cهای پله': (60, 55),
+}
+
+SEA_SHIPS = {
+    "transport": {"label": "کشتی ترابری", "cap": 150, "speed": 1.0},
+    "cog": {"label": "کوگ تجاری", "cap": 300, "speed": 0.9},
+    "merchant_galley": {"label": "گالی بازرگانی", "cap": 450, "speed": 1.1},
+    "great_cog": {"label": "کوگ بزرگ", "cap": 800, "speed": 0.75},
+}
+SEA_PLAIN = {"چوب": "wood", "سنگ": "stone", "آهن": "iron", "غذا": "food", "اسب جنگی": "warhorses"}
+SEA_SPECIAL = {"خز": "fur", "پشم": "wool", "شراب": "wine", "ادویه": "spice", "نمک": "salt", "آهن سیاه": "blackIron"}
+SEA_BASE = {"چوب": 4, "سنگ": 5, "آهن": 9, "غذا": 3, "اسب جنگی": 60, "خز": 25, "پشم": 14,
+            "شراب": 22, "ادویه": 28, "نمک": 12, "آهن سیاه": 40}
+SEA_ESSOS = {"براووس", "پنتوس", "تایروش", "لیس", "میر", "ولانتیس", "سنگ‌های پله"}
+# DODESSGOODS
+ESSOS_GOODS_FA = {"ابریشم": "silk", "شیشه": "glass", "چرم": "leather", "فولاد": "steel",
+                  "عاج": "ivory", "روغن زیتون": "oil", "رنگ‌دانه": "dye"}
+ESSOS_GOOD_KEYS = ("silk", "glass", "leather", "steel", "ivory", "oil", "dye")
+_ESSOS_CITY_GOOD = {"لیس": "silk", "میر": "glass", "دوتراکی": "leather", "براووس": "steel",
+                    "ولانتیس": "ivory", "پنتوس": "oil", "تایروش": "dye"}
+_ESSOS_HOUSE_REGION = {}
+for _c, _g in _ESSOS_CITY_GOOD.items():
+    _ESSOS_HOUSE_REGION[_c] = "essos_" + _g
+    _ESSOS_HOUSE_REGION["شهر" + _c] = "essos_" + _g
+_ESSOS_GOOD_BY_REGION = {"essos_" + g: g for g in _ESSOS_CITY_GOOD.values()}
+
+
+SEA_SPECIAL.update(ESSOS_GOODS_FA)
+SEA_BASE.update({"ابریشم": 45, "شیشه": 38, "چرم": 18, "فولاد": 55, "عاج": 50, "روغن زیتون": 20, "رنگ‌دانه": 32})
+SEA_DEMAND = {
+    "براووس": {"آهن": 1.5, "چوب": 1.4, "غذا": 1.3},
+    "پنتوس": {"غذا": 1.4, "پشم": 1.3, "اسب جنگی": 1.2},
+    "ولانتیس": {"آهن": 1.3, "نمک": 1.4, "غذا": 1.2},
+    "لیس": {"ادویه": 1.1, "آهن": 1.2, "نمک": 1.2},
+    "میر": {"خز": 1.4, "آهن": 1.3, "چوب": 1.2},
+    "تایروش": {"چوب": 1.3, "غذا": 1.2, "پشم": 1.2},
+    "سنگ‌های پله": {"غذا": 1.6, "شراب": 1.5, "آهن": 1.3},
+}
+_SEA_READY = False
+
+
+def _sea_dist(a, b):
+    pa, pb = SEA_PORTS.get(a), SEA_PORTS.get(b)
+    if not pa or not pb:
+        return None
+    return ((pa[0] - pb[0]) ** 2 + (pa[1] - pb[1]) ** 2) ** 0.5
+
+
+def _sea_stock(res, item):
+    if item in SEA_SPECIAL:
+        return max(0, int((res.get("specialGoods") or {}).get(SEA_SPECIAL[item], 0) or 0))
+    return max(0, int(res.get(SEA_PLAIN[item], 0) or 0))
+
+
+async def _ensure_sea_tables(conn):
+    global _SEA_READY
+    if _SEA_READY:
+        return
+    await conn.execute("""CREATE TABLE IF NOT EXISTS house_army_snapshots (
+        house_id BIGINT PRIMARY KEY, snapshot JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS sea_voyages (
+        id BIGSERIAL PRIMARY KEY,
+        house_id BIGINT NOT NULL,
+        player_id BIGINT,
+        dest_house_id BIGINT NOT NULL,
+        dest_name VARCHAR(120) NOT NULL,
+        ships JSONB NOT NULL,
+        cargo JSONB NOT NULL,
+        distance DOUBLE PRECISION NOT NULL,
+        departed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        arrive_at TIMESTAMPTZ NOT NULL,
+        return_at TIMESTAMPTZ NOT NULL,
+        raided BOOLEAN NOT NULL DEFAULT FALSE,
+        loss_pct INTEGER NOT NULL DEFAULT 0,
+        proceeds BIGINT NOT NULL DEFAULT 0,
+        status VARCHAR(12) NOT NULL DEFAULT 'sailing')""")
+    await conn.execute("CREATE INDEX IF NOT EXISTS sea_voyages_idx ON sea_voyages (house_id, status, return_at)")
+    _SEA_READY = True
+
+
+async def _sea_adjust(conn, house_id, coins_delta, goods_delta):
+    import json
+    r = await conn.fetchrow("SELECT game_state, resources FROM houses WHERE id=$1 FOR UPDATE", int(house_id))
+    if not r:
+        return "house_not_found"
+    st = _json_object(r["game_state"])
+    stored = _json_object(r["resources"])
+    res = _canonical_house_resources(stored, st.get("resources"))
+    for item, d in goods_delta.items():
+        if d < 0 and _sea_stock(res, item) < -d:
+            return "not_enough_" + item
+    if coins_delta < 0 and int(res.get("coins", 0) or 0) < -coins_delta:
+        return "not_enough_coins"
+    res["coins"] = max(0, int(res.get("coins", 0) or 0)) + coins_delta
+    for item, d in goods_delta.items():
+        if item in SEA_SPECIAL:
+            sp = res.setdefault("specialGoods", {})
+            sp[SEA_SPECIAL[item]] = _sea_stock(res, item) + d
+        else:
+            res[SEA_PLAIN[item]] = _sea_stock(res, item) + d
+    st["resources"] = res
+    for key in ("wood", "stone", "iron", "coins", "food", "subjects", "warhorses"):
+        if key in res:
+            stored[key] = res[key]
+    sp = res.get("specialGoods") or {}
+    for source, target in (("fur", "fur"), ("wool", "wool"), ("wine", "wine"), ("spice", "spice"),
+                           ("salt", "salt"), ("blackIron", "black_iron")):
+        if source in sp:
+            stored[target] = sp[source]
+    await conn.execute(
+        "UPDATE houses SET game_state=$1::jsonb, resources=$2::jsonb, game_state_updated_at=NOW() WHERE id=$3",
+        json.dumps(st, ensure_ascii=False), json.dumps(stored, ensure_ascii=False), int(house_id))
+    return None
+
+
+def _sea_view(v, now):
+    if v["status"] == "claimed":
+        phase = "claimed"
+    elif now >= v["return_at"]:
+        phase = "docked"
+    elif now >= v["arrive_at"]:
+        phase = "returning"
+    else:
+        phase = "outbound"
+    secs = max(0, int((v["return_at"] - now).total_seconds()))
+    return {"id": int(v["id"]), "dest": v["dest_name"], "phase": phase, "hours_left": (secs + 3599) // 3600,
+            "ships": v["ships"] if isinstance(v["ships"], dict) else json.loads(v["ships"]),
+            "cargo": v["cargo"] if isinstance(v["cargo"], dict) else json.loads(v["cargo"]),
+            "proceeds": int(v["proceeds"]) if phase in ("docked", "claimed") else None,
+            "raided": bool(v["raided"]) if phase in ("docked", "claimed") else None,
+            "loss_pct": int(v["loss_pct"]) if phase in ("docked", "claimed") else None}
+
+
+async def sea_overview_handler(request):
+    import json
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    hid = int(player["house_id"])
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_sea_tables(conn)
+        me = await conn.fetchrow("SELECT castle, game_state, resources FROM houses WHERE id=$1", hid)
+        houses = await conn.fetch("SELECT id, name, castle FROM houses WHERE id <> $1 ORDER BY id", hid)
+        snap = await conn.fetchval("SELECT snapshot FROM house_army_snapshots WHERE house_id=$1", hid)
+        voy = await conn.fetch("SELECT * FROM sea_voyages WHERE house_id=$1 AND status <> 'claimed' OR (house_id=$1 AND departed_at > NOW() - interval '3 days') ORDER BY id DESC LIMIT 30", hid)
+        busy = await conn.fetch("SELECT ships FROM sea_voyages WHERE house_id=$1 AND status='sailing' AND return_at > NOW()", hid)
+        fleet = await _house_fleet(conn, hid, snap)
+    my_castle = me["castle"] if me else None
+    ports = []
+    for h in houses:
+        d = _sea_dist(my_castle, h["castle"])
+        if d is None:
+            continue
+        ports.append({"house_id": int(h["id"]), "name": h["name"], "castle": h["castle"], "essos": h["castle"] in SEA_ESSOS,
+                      "hours": max(1, int(round(d * 0.25)))})
+    used = {}
+    for b in busy:
+        sh = b["ships"] if isinstance(b["ships"], dict) else json.loads(b["ships"])
+        for k, n in sh.items():
+            used[k] = used.get(k, 0) + int(n)
+    ships = [{"key": k, "label": v["label"], "cap": v["cap"], "speed": v["speed"],
+              "available": max(0, int(fleet.get(k, 0) or 0) - used.get(k, 0))} for k, v in SEA_SHIPS.items()]
+    st = _json_object(me["game_state"]) if me else {}
+    res = _canonical_house_resources(_json_object(me["resources"]) if me else {}, st.get("resources"))
+    goods = [{"name": n, "stock": _sea_stock(res, n), "price": SEA_BASE[n]} for n in SEA_BASE]
+    return web.json_response({"ok": True, "can_sail": my_castle in SEA_PORTS, "ports": ports, "ships": ships, "goods": goods,
+                              "voyages": [_sea_view(v, now) for v in voy]})
+
+
+async def sea_voyage_create_handler(request):
+    import json
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return json_error("house_not_assigned", 409)
+    hid = int(player["house_id"])
+    try:
+        data = await request.json()
+        dest_id = int(data.get("dest_house_id", 0))
+        ships_in = data.get("ships") or {}
+        cargo_in = data.get("cargo") or {}
+        ships = {str(k): int(v) for k, v in ships_in.items() if int(v) > 0}
+        cargo = {str(k): int(v) for k, v in cargo_in.items() if int(v) > 0}
+    except (ValueError, TypeError, AttributeError):
+        return json_error("invalid_voyage")
+    if not ships or not cargo or dest_id <= 0 or dest_id == hid:
+        return json_error("invalid_voyage")
+    if any(k not in SEA_SHIPS or n > 1000 for k, n in ships.items()) or any(k not in SEA_BASE or n > 100000000 for k, n in cargo.items()):
+        return json_error("invalid_voyage")
+    capacity = sum(SEA_SHIPS[k]["cap"] * n for k, n in ships.items())
+    if sum(cargo.values()) > capacity:
+        return json_error("cargo_exceeds_capacity", 409)
+    from datetime import datetime, timezone, timedelta
+    now = datetime.now(timezone.utc)
+    async with request.app["db"].acquire() as conn:
+        await _ensure_sea_tables(conn)
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(739201903, $1)", hid)
+            me = await conn.fetchrow("SELECT castle FROM houses WHERE id=$1", hid)
+            dest = await conn.fetchrow("SELECT id, name, castle FROM houses WHERE id=$1", dest_id)
+            if not me or not dest:
+                return json_error("house_not_found", 404)
+            dist = _sea_dist(me["castle"], dest["castle"])
+            if dist is None:
+                return json_error("no_sea_route", 409)
+            snap = await conn.fetchval("SELECT snapshot FROM house_army_snapshots WHERE house_id=$1", hid)
+            fleet = await _house_fleet(conn, hid, snap)
+            busy = await conn.fetch("SELECT ships FROM sea_voyages WHERE house_id=$1 AND status='sailing' AND return_at > NOW()", hid)
+            used = {}
+            for b in busy:
+                sh = b["ships"] if isinstance(b["ships"], dict) else json.loads(b["ships"])
+                for k, n in sh.items():
+                    used[k] = used.get(k, 0) + int(n)
+            for k, n in ships.items():
+                if n > max(0, int(fleet.get(k, 0) or 0) - used.get(k, 0)):
+                    return json_error("not_enough_ships", 409)
+            err = await _sea_adjust(conn, hid, 0, {k: -n for k, n in cargo.items()})
+            if err:
+                return json_error(err, 409)
+            slowest = min(SEA_SHIPS[k]["speed"] for k in ships)
+            hours = max(1, int(round(dist * 0.25 / slowest)))
+            buffs = await _house_hero_buffs(conn, hid)
+            profit = max(-0.5, min(1.0, float(buffs.get("trade_profit", 0) or 0)))
+            exch = max(-0.5, min(1.0, float(buffs.get("exchange_cost", 0) or 0)))
+            essos = dest["castle"] in SEA_ESSOS
+            dem = SEA_DEMAND.get(dest["castle"], {})
+            gross = sum(n * SEA_BASE[i] * dem.get(i, 1.1 if essos else 1.0) for i, n in cargo.items())
+            fee = max(0.0, 0.08 * (1 + exch))
+            chance = min(0.18, 0.04 + dist * 0.001) + (0.08 if dest["castle"] == "سنگ‌های پله" else 0.0)
+            raided = random.random() < chance
+            loss = random.randint(30, 60) if raided else 0
+            proceeds = int(gross * (1 + profit - fee) * (100 - loss) / 100)
+            vid = await conn.fetchval(
+                "INSERT INTO sea_voyages (house_id, player_id, dest_house_id, dest_name, ships, cargo, distance, arrive_at, return_at, raided, loss_pct, proceeds) "
+                "VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8,$9,$10,$11,$12) RETURNING id",
+                hid, player["id"], dest_id, dest["name"], json.dumps(ships), json.dumps(cargo, ensure_ascii=False), dist,
+                now + timedelta(hours=hours), now + timedelta(hours=2 * hours), raided, loss, max(0, proceeds))
+    return web.json_response({"ok": True, "voyage_id": int(vid), "hours_one_way": hours})
+
+
+async def sea_voyage_claim_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        vid = int(request.match_info["voyage_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_voyage")
+    async with request.app["db"].acquire() as conn:
+        await _ensure_sea_tables(conn)
+        async with conn.transaction():
+            v = await conn.fetchrow("SELECT * FROM sea_voyages WHERE id=$1 FOR UPDATE", vid)
+            if not v or int(v["house_id"]) != int(player.get("house_id") or 0):
+                return json_error("voyage_not_found", 404)
+            if v["status"] != "sailing":
+                return json_error("already_claimed", 409)
+            from datetime import datetime, timezone
+            if datetime.now(timezone.utc) < v["return_at"]:
+                return json_error("ships_not_back_yet", 409)
+            err = await _sea_adjust(conn, v["house_id"], int(v["proceeds"]), {})
+            if err:
+                return json_error(err, 409)
+            await conn.execute("UPDATE sea_voyages SET status='claimed' WHERE id=$1", vid)
+    return web.json_response({"ok": True, "proceeds": int(v["proceeds"]), "raided": bool(v["raided"]), "loss_pct": int(v["loss_pct"])})
+
+
+ARMY_ENFORCE = False
+SMITH_COSTS = {
+    "sword": {"iron": 3, "wood": 4, "coins": 15}, "spear": {"iron": 1, "wood": 6, "coins": 8},
+    "bow": {"iron": 1, "wood": 6, "coins": 10}, "short": {"iron": 1, "wood": 6, "coins": 6},
+    "long": {"iron": 2, "wood": 10, "coins": 10}, "axe": {"iron": 4, "wood": 5, "coins": 18},
+    "mace": {"iron": 5, "wood": 4, "coins": 20}, "daggers": {"iron": 3, "wood": 2, "coins": 14},
+    "crossbow": {"iron": 2, "wood": 8, "coins": 16},
+}
+SHIP_COSTS = {
+    "black_wind": {"blackIron": 200, "wood": 400, "iron": 60, "coins": 1500},
+    "sea_bitch": {"blackIron": 300, "wood": 600, "iron": 90, "coins": 2500},
+    "great_kraken": {"blackIron": 500, "wood": 1000, "iron": 150, "coins": 4500},
+    "iron_victory": {"blackIron": 800, "wood": 1600, "iron": 240, "coins": 7500},
+    "silence": {"blackIron": 1500, "wood": 3000, "iron": 450, "coins": 15000},
+    "transport": {"wood": 200, "iron": 20, "coins": 80},
+    "cog": {"wood": 400, "iron": 40, "coins": 180},
+    "merchant_galley": {"wood": 600, "iron": 70, "coins": 320},
+    "great_cog": {"wood": 1000, "iron": 120, "coins": 600},
+}
+_ARMY_AUDIT_READY = False
+
+
+async def _ensure_army_audit(conn):
+    global _ARMY_AUDIT_READY
+    if _ARMY_AUDIT_READY:
+        return
+    await conn.execute("""CREATE TABLE IF NOT EXISTS army_audit (
+        id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, player_id BIGINT,
+        issues JSONB NOT NULL, enforced BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+    _ARMY_AUDIT_READY = True
+
+
+def _army_payment_issues(old_state, new_resources, new_as):
+    old_as = old_state.get("army_state")
+    if not isinstance(old_as, dict):
+        return []
+
+    def cnt(v):
+        if isinstance(v, dict):
+            v = v.get("count", 0)
+        try:
+            return max(0, int(v or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def specs(a):
+        c = {}
+        for t in (a.get("troops") or []):
+            if isinstance(t, dict):
+                k = (t.get("category"), t.get("weaponId"), t.get("shieldId") or "none")
+                c[k] = c.get(k, 0) + cnt(t.get("count"))
+        for x in (a.get("trainQueue") or []):
+            if isinstance(x, dict):
+                k = (x.get("cat"), x.get("w"), x.get("s") or "none")
+                c[k] = c.get(k, 0) + cnt(x.get("q"))
+        return c
+    o, n = specs(old_as), specs(new_as)
+    used = {}
+    for k, v in n.items():
+        add = v - o.get(k, 0)
+        if add > 0:
+            for it in (k[1], k[2]):
+                if it in SMITH_COSTS:
+                    used[it] = used.get(it, 0) + add
+    oe, ne = old_as.get("equipment") or {}, new_as.get("equipment") or {}
+    need = {}
+
+    def addneed(cost, times):
+        for r, c in cost.items():
+            need[r] = need.get(r, 0) + c * times
+    for k in SMITH_COSTS:
+        crafted = cnt(ne.get(k)) - cnt(oe.get(k)) + used.get(k, 0)
+        if crafted > 0:
+            addneed(SMITH_COSTS[k], crafted)
+    of, nf = old_as.get("fleet") or {}, new_as.get("fleet") or {}
+    issues = []
+    for k, cost in SHIP_COSTS.items():
+        built = cnt(nf.get(k)) - cnt(of.get(k))
+        if built > 0:
+            addneed(cost, built)
+    if cnt(nf.get("silence")) > 1:
+        issues.append("بیش از یک کشتی سکوت")
+
+    def have(res, r):
+        if r == "blackIron":
+            return int(((res or {}).get("specialGoods") or {}).get("blackIron", 0) or 0)
+        return int((res or {}).get(r, 0) or 0)
+    old_res = old_state.get("resources") or {}
+    for r, req in need.items():
+        spent = have(old_res, r) - have(new_resources, r)
+        if spent < req:
+            issues.append("%s: لازم %d، کسر‌شده %d" % (r, req, max(0, spent)))
+    return issues
+
+
+async def admin_army_audit_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        limit = max(1, min(200, int(request.query.get("limit", "50"))))
+    except ValueError:
+        limit = 50
+    async with request.app["db"].acquire() as conn:
+        await _ensure_army_audit(conn)
+        rows = await conn.fetch(
+            "SELECT a.id, a.house_id, h.name AS house_name, a.issues, a.enforced, a.created_at "
+            "FROM army_audit a LEFT JOIN houses h ON h.id=a.house_id ORDER BY a.id DESC LIMIT $1", limit)
+    items = [{"id": int(r["id"]), "house": r["house_name"], "issues": r["issues"] if isinstance(r["issues"], list) else json.loads(r["issues"]),
+              "enforced": bool(r["enforced"]), "at": r["created_at"].isoformat()} for r in rows]
+    return web.json_response({"ok": True, "mode": "enforce" if ARMY_ENFORCE else "monitor", "items": items})
+
+
 async def trade_contract_create_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player["is_active"]:
@@ -3872,7 +5327,7 @@ async def mail_send_handler(request):
         notification_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
                 text="📬 مشاهده نامه‌ها",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261207a"),
             )
         ]])
         try:
@@ -3973,6 +5428,9 @@ def _level(buildings, name):
 
 
 def _house_special_region(house_name):
+    _e = _ESSOS_HOUSE_REGION.get(str(house_name or "").replace("\u200c", "").replace(" ", ""))
+    if _e:
+        return _e
     name = str(house_name or "").replace("\u200c", "").replace(" ", "")
     regions = {
         "استارک":"north", "کارستارک":"north", "داستین":"north", "آمبر":"north",
@@ -4095,10 +5553,10 @@ HERO_BUFF_LABELS = {
     "production": "تولید ساختمان‌های تولیدی", "army_upkeep": "هزینه نگهداری ارتش",
     "treasury_capacity": "ظرفیت خزانه", "warehouse_capacity": "ظرفیت انبار", "build_cost": "هزینه ساخت و ارتقا",
     "contract_discount": "تخفیف مبلغ قرارداد", "trade_profit": "سود معاملات", "exchange_cost": "هزینه مبادلات",
-    "army_defense": "دفاع ارتش", "training_speed": "سرعت آموزش نیرو", "wall_strength": "مقاومت دیوارها",
+    "army_defense": "دفاع ارتش", "army_attack": "قدرت حمله ارتش", "training_speed": "سرعت آموزش نیرو", "wall_strength": "مقاومت دیوارها",
 }
 # فقط این باف‌ها فعلاً در محاسبه‌ی درآمد سالانه اعمال می‌شوند؛ بقیه ثبت و نمایش داده می‌شوند.
-HERO_APPLIED = {"tax_income", "coin_production", "coin_income", "production", "army_upkeep", "farm_production"}
+HERO_APPLIED = {"army_attack", "army_defense", "army_upkeep", "build_cost", "coin_income", "coin_production", "contract_discount", "exchange_cost", "farm_production", "production", "tax_income", "trade_profit", "training_speed", "treasury_capacity", "wall_strength", "warehouse_capacity"}
 HERO_REGISTRY = {
     "tywin": {"name": "تایوین لنیستر", "buffs": {"tax_income": 0.15, "army_upkeep": -0.15, "treasury_capacity": 0.10}},
     "lann": {"name": "لَن زیرک", "buffs": {"coin_production": 0.15, "treasury_capacity": 0.20, "contract_discount": 0.15}},
@@ -4167,6 +5625,9 @@ async def _house_hero_buffs(conn, house_id):
         if not info:
             continue
         for k, v in info["buffs"].items():
+            total[k] = round(total.get(k, 0) + v, 4)
+    for akey in await _house_armor_keys(conn, house_id):
+        for k, v in _armor_buff_dict(akey).items():
             total[k] = round(total.get(k, 0) + v, 4)
     return total
 
@@ -4445,6 +5906,31 @@ ARMOR_REGISTRY = {
 }
 
 
+ARMOR_BUFF_MAP = {
+    "درآمد سکه": ("coin_income", 0.01), "هزینه نگهداری ارتش": ("army_upkeep", 0.01),
+    "زمان آموزش سرباز": ("training_speed", -0.01), "ظرفیت خزانه": ("treasury_capacity", 0.01),
+    "دفاع": ("army_defense", 0.01), "قدرت حمله": ("army_attack", 0.01),
+}
+
+
+def _armor_buff_dict(key):
+    out = {}
+    for label, num in (ARMOR_REGISTRY.get(key) or {}).get("buffs", []):
+        m = ARMOR_BUFF_MAP.get(label)
+        if m:
+            out[m[0]] = round(out.get(m[0], 0) + num * m[1], 4)
+    return out
+
+
+async def _house_armor_keys(conn, house_id):
+    try:
+        await _ensure_hero_requests_table(conn)
+        rows = await conn.fetch("SELECT armor_key FROM house_armors WHERE house_id=$1", house_id)
+    except Exception:
+        return []
+    return [r["armor_key"] for r in rows]
+
+
 def _item_display_name(key):
     if key in ARMOR_REGISTRY:
         return ARMOR_REGISTRY[key]["name"]
@@ -4527,11 +6013,16 @@ async def my_house_heroes_handler(request):
     for hero in heroes:
         for b in hero["buffs"]:
             total[b["key"]] = round(total.get(b["key"], 0) + b["value"], 4)
+    async with request.app["db"].acquire() as conn2:
+        akeys = await _house_armor_keys(conn2, player["house_id"])
+    for akey in akeys:
+        for k, v in _armor_buff_dict(akey).items():
+            total[k] = round(total.get(k, 0) + v, 4)
     summary = [{"key": k, "label": HERO_BUFF_LABELS.get(k, k), "value": v, "applied": k in HERO_APPLIED} for k, v in total.items()]
     return web.json_response({"ok": True, "heroes": heroes, "summary": summary})
 
 
-def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False, buffs=None):
+def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warden=False, buffs=None):
     resources = state.setdefault("resources", {})
     special = resources.setdefault("specialGoods", {})
     buildings = state.setdefault("buildings", {})
@@ -4575,6 +6066,13 @@ def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=Fa
         ("crown", "نمک‌زار", "salt", [90,165,255,375,510]),
         ("river", "باغ گیاهان دارویی", "herbs", [60,105,165,240,330]),
         ("iron", "معدن آهن سیاه", "blackIron", [45,90,150,225,315]),
+        ("essos_silk", "کارگاه ابریشم", "silk", [60, 105, 165, 240, 330]),
+        ("essos_glass", "شیشه‌گری", "glass", [45, 80, 125, 185, 255]),
+        ("essos_leather", "دباغ‌خانه", "leather", [75, 135, 210, 300, 420]),
+        ("essos_steel", "فولادسازی", "steel", [30, 55, 85, 125, 175]),
+        ("essos_ivory", "انبار عاج", "ivory", [30, 55, 85, 125, 170]),
+        ("essos_oil", "زیتون‌زار", "oil", [75, 135, 210, 300, 420]),
+        ("essos_dye", "رنگرزی", "dye", [45, 80, 125, 185, 255]),
     ]
     for region, name, key, yields in special_buildings:
         if special_region != region:
@@ -4614,7 +6112,7 @@ def _canonical_house_resources(house_resources, game_resources):
     except (TypeError, ValueError):
         pass
     special = {
-        "fur": 0, "wool": 0, "wine": 0, "spice": 0, "herbs": 0, "salt": 0, "blackIron": 0,
+        "fur": 0, "wool": 0, "wine": 0, "spice": 0, "herbs": 0, "salt": 0, "blackIron": 0, "silk": 0, "glass": 0, "leather": 0, "steel": 0, "ivory": 0, "oil": 0, "dye": 0,
     }
     special.update({k: v for k, v in legacy_special.items() if k != "warhorses"})
     for source, target in (("fur", "fur"), ("wool", "wool"), ("wine", "wine"),
@@ -4634,8 +6132,9 @@ async def _settle_trade_contracts(conn, game_year):
         "چوب": "wood", "سنگ": "stone", "آهن": "iron", "غذا": "food",
         "اسب جنگی": "warhorses", "خز": "fur", "پشم": "wool",
         "شراب": "wine", "ادویه": "spice", "گیاه دارویی": "herbs", "نمک": "salt", "آهن سیاه": "blackIron",
+        **ESSOS_GOODS_FA,
     }
-    special_keys = {"fur", "wool", "wine", "spice", "herbs", "salt", "blackIron"}
+    special_keys = {"fur", "wool", "wine", "spice", "herbs", "salt", "blackIron", *ESSOS_GOOD_KEYS}
     house_cache = {}
 
     async def persist_house(house_id, cached):
@@ -4660,6 +6159,11 @@ async def _settle_trade_contracts(conn, game_year):
              json.dumps(stored, ensure_ascii=False), house_id)
 
     async def apply_breach_penalty(defaulter_id, beneficiary_id, amount):
+        try:
+            _disc = float((await _house_hero_buffs(conn, defaulter_id)).get("contract_discount", 0) or 0)
+            amount = int(amount * (1 - max(0.0, min(0.5, _disc))))
+        except Exception:
+            pass
         if amount <= 0:
             return
         defaulter = house_cache.get(defaulter_id)
@@ -4826,6 +6330,127 @@ async def _settle_all_house_annual_income(conn, game_year):
     return settled
 
 
+def _storage_caps(state, buffs):
+    town = _level(state.get("buildings") or {}, "شهر")
+    b = buffs or {}
+    tcap = float(b.get("treasury_capacity", 0) or 0)
+    wcap = float(b.get("warehouse_capacity", 0) or 0)
+    tcap = max(-0.5, min(2.0, tcap))
+    wcap = max(-0.5, min(2.0, wcap))
+    return int((20000 + 10000 * town) * (1 + tcap)), int((15000 + 8000 * town) * (1 + wcap))
+
+
+def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False, buffs=None):
+    """Annual income with storage caps: growth stops at the cap, existing stock is never removed."""
+    res0 = (state.get("resources") or {})
+    sp0 = (res0.get("specialGoods") or {})
+    before = {k: int(res0.get(k, 0) or 0) for k in ("coins", "wood", "stone", "iron", "food", "warhorses")}
+    before_sp = {k: int(v or 0) for k, v in sp0.items()}
+    state = _apply_house_annual_income_raw(state, elapsed, special_region, is_warden, buffs)
+    coin_cap, goods_cap = _storage_caps(state, buffs)
+    res = state.setdefault("resources", {})
+    for k, old in before.items():
+        cap = coin_cap if k == "coins" else goods_cap
+        res[k] = min(int(res.get(k, 0) or 0), max(old, cap))
+    sp = res.setdefault("specialGoods", {})
+    for k in list(sp.keys()):
+        sp[k] = min(int(sp.get(k, 0) or 0), max(before_sp.get(k, 0), goods_cap))
+    return state
+
+
+def _clean_army_state(a):
+    def ci(v, hi=100000000):
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return 0
+        return max(0, min(hi, n))
+
+    def cs(v, n=80):
+        return str(v or "")[:n]
+
+    def cdict(v):
+        out = {}
+        if isinstance(v, dict):
+            for k, x in list(v.items())[:60]:
+                out[cs(k, 40)] = {"count": ci(x.get("count"))} if isinstance(x, dict) else ci(x)
+        return out
+    troops = []
+    raw = a.get("troops")
+    for t in (raw[:100] if isinstance(raw, list) else []):
+        if isinstance(t, dict):
+            d = {k: cs(t.get(k)) for k in ("key", "category", "categoryLabel", "weaponId", "weaponName",
+                                             "shieldId", "shieldName", "horseId", "horseName", "label")}
+            d["count"] = ci(t.get("count"))
+            troops.append(d)
+    queue = []
+    rq = a.get("trainQueue")
+    for x in (rq[:10] if isinstance(rq, list) else []):
+        if isinstance(x, dict):
+            d = {k: cs(x.get(k)) for k in ("id", "cat", "catL", "w", "wn", "s", "sn", "h", "hn", "label")}
+            d["q"] = ci(x.get("q"))
+            for tk in ("started", "ends"):
+                try:
+                    d[tk] = float(x.get(tk) or 0)
+                except (TypeError, ValueError):
+                    d[tk] = 0.0
+            queue.append(d)
+    return {"troops": troops, "army": ci(a.get("army")), "equipment": cdict(a.get("equipment")),
+            "fleet": cdict(a.get("fleet")), "siegeEquipment": cdict(a.get("siegeEquipment")), "trainQueue": queue}
+
+
+def _settle_army_training(state, now_ms):
+    a = state.get("army_state")
+    if not isinstance(a, dict):
+        return False
+    q = a.get("trainQueue")
+    if not isinstance(q, list) or not q:
+        return False
+
+    def ends(x):
+        try:
+            return float(x.get("ends") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    done = [x for x in q if isinstance(x, dict) and ends(x) <= now_ms]
+    if not done:
+        return False
+    a["trainQueue"] = [x for x in q if not (isinstance(x, dict) and ends(x) <= now_ms)]
+    troops = a.setdefault("troops", [])
+    for x in done:
+        n = int(x.get("q") or 0)
+        t = None
+        for y in troops:
+            if (y.get("category") == x.get("cat") and y.get("weaponId") == x.get("w")
+                    and (y.get("shieldId") or "none") == (x.get("s") or "none")
+                    and (y.get("horseId") or "none") == (x.get("h") or "none")):
+                t = y
+                break
+        if t:
+            t["count"] = int(t.get("count") or 0) + n
+        else:
+            troops.append({"key": "troop-%s-%s-%s-%s" % (x.get("cat"), x.get("w"), x.get("s"), x.get("h")),
+                           "category": x.get("cat"), "categoryLabel": x.get("catL"), "weaponId": x.get("w"),
+                           "weaponName": x.get("wn"), "shieldId": x.get("s"), "shieldName": x.get("sn"),
+                           "horseId": x.get("h"), "horseName": x.get("hn"), "label": x.get("label"), "count": n})
+        a["army"] = int(a.get("army") or 0) + n
+    return True
+
+
+async def _house_fleet(conn, hid, snap):
+    gs = await conn.fetchval("SELECT game_state FROM houses WHERE id=$1", hid)
+    a = _json_object(gs).get("army_state")
+    if isinstance(a, dict) and isinstance(a.get("fleet"), dict):
+        out = {}
+        for k, v in a["fleet"].items():
+            try:
+                out[k] = int(v.get("count", 0)) if isinstance(v, dict) else int(v or 0)
+            except (TypeError, ValueError):
+                out[k] = 0
+        return out
+    return _json_object(snap).get("fleet") or {}
+
+
 async def my_house_state_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -4850,6 +6475,7 @@ async def my_house_state_handler(request):
             clock = await read_game_clock(conn)
             changed = False
             changed = _settle_food_spoilage(state) or changed
+            changed = _settle_army_training(state, __import__('time').time() * 1000) or changed
             if clock:
                 if clock.get("is_running"):
                     import time
@@ -4914,12 +6540,15 @@ async def my_house_state_update_handler(request):
         _sg = incoming["resources"].get("specialGoods")
         if _sg is not None:
             if not isinstance(_sg, dict): return json_error("invalid_state")
-            for _k in ("fur","wool","wine","spice","herbs","salt","blackIron"):
+            for _k in ("fur","wool","wine","spice","herbs","salt","blackIron","silk","glass","leather","steel","ivory","oil","dye"):
                 if _k in _sg:
                     _raw = _sg[_k]
                     if isinstance(_raw, bool) or int(_raw) < 0: return json_error("invalid_resource_amount")
                     _sg[_k] = int(_raw)
         if len(incoming["queue"]) > 2: return json_error("invalid_build_queue")
+        _as = data.get("army_state")
+        if isinstance(_as, dict):
+            incoming["army_state"] = _clean_army_state(_as)
     except (ValueError, TypeError):
         return json_error("invalid_state")
     async with request.app["db"].acquire() as conn:
@@ -4935,6 +6564,20 @@ async def my_house_state_update_handler(request):
             if not current_updated_at or not expected_updated_at or expected_updated_at != current_updated_at.isoformat():
                 return (__import__("logging").warning("PUT_STATE_STALE player=%s expected=%s current=%s", player.get("id"), expected_updated_at, current_updated_at.isoformat() if current_updated_at else None) or json_error("stale_house_state", 409))
             current = _json_object(row["game_state"])
+            if "army_state" in incoming:
+                _iss = _army_payment_issues(current, incoming["resources"], incoming["army_state"])
+                if _iss:
+                    logging.warning("ARMY_UNPAID player=%s house=%s %s", player.get("id"), player["house_id"], _iss)
+                    try:
+                        async with conn.transaction():
+                            await _ensure_army_audit(conn)
+                            await conn.execute(
+                                "INSERT INTO army_audit (house_id, player_id, issues, enforced) VALUES ($1,$2,$3::jsonb,$4)",
+                                player["house_id"], player["id"], json.dumps(_iss, ensure_ascii=False), ARMY_ENFORCE)
+                    except Exception:
+                        pass
+                    if ARMY_ENFORCE:
+                        return json_error("army_not_paid", 409)
             current.update(incoming)
             house_resources = _json_object(await conn.fetchval(
                 "SELECT resources FROM houses WHERE id=$1", player["house_id"]
@@ -5136,7 +6779,7 @@ async def admin_reset_economy_handler(request):
                     **initial,
                     "specialGoods": {
                         "fur": 0, "wool": 0, "wine": 0, "spice": 0, "herbs": 0,
-                        "salt": 0, "blackIron": 0,
+                        "salt": 0, "blackIron": 0, "silk": 0, "glass": 0, "leather": 0, "steel": 0, "ivory": 0, "oil": 0, "dye": 0,
                     },
                 }
                 house_resources = {
@@ -5392,7 +7035,7 @@ async def index_handler(request):
     return web.Response(body=_INDEX_GZ_CACHE["raw"], headers=headers)
 
 
-async def on_startup(app):
+async def _dod_on_startup_once(app):
     global db_pool
     app["db"] = await asyncpg.create_pool(
         DATABASE_URL,
@@ -5748,6 +7391,48 @@ async def on_startup(app):
                 ('Lord Reynald Darklyn', 'لرد خاندان دارکلین', NULL, 'دارکلین', 'داسکندیل', 65, 70, 75, 78, 50)
             ON CONFLICT (character_name) DO NOTHING
         """)
+        ESSOS_CHARS = [
+            ('شاراکو لوهار','لرد دریاسالار لیس','male','لیس','لیس',70,85,88,80),
+            ('ماروسو دالیس','بدون سمت','male','لیس','لیس',78,55,50,45),
+            ('لیسانا مار','بدون سمت','female','لیس','لیس',30,88,70,55),
+            ('ویلاریو کوران','بدون سمت','male','لیس','لیس',25,60,62,85),
+            ('بلاریو تارسکو','آرکون تایروش','male','تایروش','تایروش',55,75,82,78),
+            ('فرزو ویلانی','بدون سمت','male','تایروش','تایروش',80,52,48,50),
+            ('تایسا اورتان','بدون سمت','female','تایروش','تایروش',35,86,65,50),
+            ('دومینو کاسالیس','بدون سمت','male','تایروش','تایروش',22,58,60,84),
+            ('تاوارو کسان','مگیستر ارشد میر','male','میر','میر',60,80,78,82),
+            ('بالتازار مورو','بدون سمت','male','میر','میر',82,50,45,48),
+            ('سیرا اوسترین','بدون سمت','female','میر','میر',28,90,68,52),
+            ('رینیتو فالکو','بدون سمت','male','میر','میر',24,62,64,86),
+            ('رجیو هاراتیس','شاهزاده پنتوس','male','پنتوس','پنتوس',50,82,85,78),
+            ('لوچو ساندری','بدون سمت','male','پنتوس','پنتوس',78,54,52,46),
+            ('کاردو ویسانی','بدون سمت','male','پنتوس','پنتوس',32,87,66,50),
+            ('تیبریو گلانتی','بدون سمت','male','پنتوس','پنتوس',22,60,64,85),
+            ('وارو آنتاریون','سی\u200cلرد براووس','male','براووس','براووس',62,85,86,92),
+            ('ارکو لوتان','بدون سمت','male','براووس','براووس',84,50,46,48),
+            ('مارا ترالیا','بدون سمت','female','براووس','براووس',30,92,70,52),
+            ('پالو کومیتیس','بدون سمت','male','براووس','براووس',20,70,66,95),
+            ('دورگو فاریو','تریارک ولانتیس','male','ولانتیس','ولانتیس',58,78,84,80),
+            ('گاروس تارنی','بدون سمت','male','ولانتیس','ولانتیس',88,48,45,46),
+            ('ایزارو','بدون سمت','male','ولانتیس','ولانتیس',20,84,72,50),
+            ('سامیرو کولانتیس','بدون سمت','male','ولانتیس','ولانتیس',24,62,66,84),
+            ('راکالیو ریندون','پادشاه دزدان دریایی سنگ\u200cهای پله','male','سنگ\u200cهای پله','سنگ\u200cهای پله',85,70,55,60),
+            ('ورگو سالتیر','بدون سمت','male','سنگ\u200cهای پله','سنگ\u200cهای پله',86,45,40,40),
+            ('ساموس آلتیری','بدون سمت','male','سنگ\u200cهای پله','سنگ\u200cهای پله',40,84,58,45),
+            ('مارتینو کراش','بدون سمت','male','سنگ\u200cهای پله','سنگ\u200cهای پله',30,55,60,80),
+            ('خال موریو','خال قبیله دوتراکی','male','دوتراکی','وایس دوتراک',90,60,50,55),
+            ('ریگو','بدون سمت','male','دوتراکی','وایس دوتراک',88,45,40,40),
+            ('اِسا','بدون سمت','female','دوتراکی','وایس دوتراک',75,60,50,45),
+            ('ماگارو','بدون سمت','male','دوتراکی','وایس دوتراک',40,55,60,78),
+        ]
+        for _c in ESSOS_CHARS:
+            await conn.execute(
+                """
+                INSERT INTO character_profiles
+                    (character_name, title, gender, house, location, warfare, intelligence, diplomacy, management)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                ON CONFLICT (character_name) DO NOTHING
+                """, *_c)
         await conn.execute("""
             INSERT INTO character_profiles
                 (character_name, biography, title, location, house)
@@ -6150,7 +7835,7 @@ async def on_startup(app):
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 text="ورود به بازی",
-                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261129a"),
+                web_app=WebAppInfo(url=f"{WEBHOOK_BASE_URL}/play-v5?build=20261207a"),
             )
         )
     except Exception:
@@ -6186,6 +7871,30 @@ async def webapp_fallback_handler(request):
         raise web.HTTPNotFound()
     logging.warning("WebApp fallback served for path: %s", request.path)
     return await index_handler(request)
+
+
+# DODSTARTRETRY
+async def on_startup(app):
+    import asyncio as _aio
+    last = None
+    for attempt in range(1, 13):
+        try:
+            await _dod_on_startup_once(app)
+            return
+        except Exception as exc:
+            last = exc
+            print("startup attempt %d failed: %r" % (attempt, exc), flush=True)
+            try:
+                pool = app.get("db")
+                if pool is not None:
+                    try:
+                        await _aio.wait_for(pool.close(), 10)
+                    except Exception:
+                        pool.terminate()
+            except Exception:
+                pass
+            await _aio.sleep(min(5 * attempt, 20))
+    raise last
 
 
 def create_app():
@@ -6231,9 +7940,12 @@ def create_app():
     app.router.add_post("/api/military/campaigns/{campaign_id}/respond", military_campaign_respond_handler)
     app.router.add_put("/api/military/campaigns/{campaign_id}/destination", military_campaign_destination_handler)
     app.router.add_get("/api/admin/military/campaigns", admin_military_campaigns_handler)
+    app.router.add_get("/api/admin/battle-power", admin_battle_power_handler)
+    app.router.add_post("/api/my-house/army-snapshot", my_army_snapshot_handler)
     app.router.add_post("/api/admin/military/campaigns/{campaign_id}/result", admin_military_campaign_result_handler)
     app.router.add_get("/api/marriage", marriage_handler)
     app.router.add_post("/api/marriage/proposals", marriage_proposal_create_handler)
+    app.router.add_post("/api/marriage/proposals/{proposal_id}/cancel", marriage_proposal_cancel_handler)
     app.router.add_post("/api/marriage/proposals/{proposal_id}/respond", marriage_proposal_respond_handler)
     app.router.add_post("/api/marriage/{marriage_id}/ceremony", marriage_ceremony_handler)
     app.router.add_post("/api/marriage/{marriage_id}/invite", wedding_invite_all_handler)
@@ -6275,6 +7987,21 @@ def create_app():
     app.router.add_post("/api/trade/caravans", caravan_create_handler)
     app.router.add_post("/api/trade/caravans/{caravan_id}/dispatch", caravan_dispatch_handler)
     app.router.add_get("/api/trade/houses", trade_houses_handler)
+    app.router.add_get("/api/join/options", join_options_handler)
+    app.router.add_post("/api/join/request", join_request_create_handler)
+    app.router.add_delete("/api/join/request", join_request_cancel_handler)
+    app.router.add_post("/api/house/leave", house_leave_handler)
+    app.router.add_get("/api/admin/join-requests", admin_join_requests_handler)
+    app.router.add_post("/api/admin/join-requests/{req_id}/approve", admin_join_approve_handler)
+    app.router.add_post("/api/admin/join-requests/{req_id}/reject", admin_join_reject_handler)
+    app.router.add_get("/api/admin/army-audit", admin_army_audit_handler)
+    app.router.add_get("/api/sea/overview", sea_overview_handler)
+    app.router.add_post("/api/sea/voyages", sea_voyage_create_handler)
+    app.router.add_post("/api/sea/voyages/{voyage_id}/claim", sea_voyage_claim_handler)
+    app.router.add_get("/api/merc/overview", merc_overview_handler)
+    app.router.add_post("/api/merc/offers", merc_offer_create_handler)
+    app.router.add_post("/api/merc/offers/{offer_id}/hire", merc_hire_handler)
+    app.router.add_delete("/api/merc/offers/{offer_id}", merc_offer_cancel_handler)
     app.router.add_get("/api/trade/contracts", trade_contracts_handler)
     app.router.add_post("/api/trade/contracts", trade_contract_create_handler)
     app.router.add_post("/api/trade/contracts/{contract_id}/respond", trade_contract_respond_handler)
