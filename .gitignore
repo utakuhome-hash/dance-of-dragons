@@ -28,3 +28,17 @@ pages_dump/
 fix_clock.py
 server.log.old
 *.bak-*
+*_backup.json
+diag*.txt
+view*.txt
+apply.txt
+preview.txt
+rows.txt
+names_en.txt
+dump_info*.py
+extract_images.py
+import_profiles.py
+MARRIAGE_TEST
+start.sh
+dance-of-dragons-plan-and-characters.md
+backup_profiles.json
