@@ -3074,14 +3074,17 @@ def _dod_int0(v):
         return 0
 
 
-async def _dod_house_econ_payload(conn, row, state=None, stored=None, bonus=None):
+# DODHOUSES3
+async def _dod_house_econ_payload(conn, row, state=None, stored=None, bonus=None, with_auto=True):
     import copy
     state = _json_object(row["game_state"]) if state is None else state
     stored = _json_object(row["resources"]) if stored is None else stored
     bonus = _json_object(row["annual_income"]) if bonus is None else bonus
     flat = _dod_econ_read(state, stored)
-    auto = {k: 0 for k in _DOD_ECON_KEYS}
+    auto = {k: 0 for k in _DOD_ECON_KEYS} if with_auto else None
     try:
+        if not with_auto:
+            raise StopIteration
         st = copy.deepcopy(state)
         st["resources"] = _canonical_house_resources(stored, st.get("resources"))
         before = _dod_econ_read(st, stored)
@@ -3111,7 +3114,7 @@ async def admin_houses_handler(request):
         houses = []
         for r in rows:
             try:
-                houses.append(await _dod_house_econ_payload(conn, r))
+                houses.append(await _dod_house_econ_payload(conn, r, with_auto=False))
             except Exception:
                 import logging
                 logging.exception("ADMIN_HOUSES_PAYLOAD house=%s", r["id"])
@@ -3197,6 +3200,23 @@ async def admin_update_house_economy_handler(request):
                     json.dumps({k: bonus_before.get(k, 0) for k in income_vals}, ensure_ascii=False),
                     json.dumps(income_vals, ensure_ascii=False), note)
             payload = await _dod_house_econ_payload(conn, row, state, stored, bonus)
+    return web.json_response({"ok": True, "house": payload})
+
+
+async def admin_house_economy_get_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        house_id = int(request.match_info["house_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_economy_data")
+    async with request.app["db"].acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT id, name, castle, game_state, resources, annual_income FROM houses WHERE id=$1", house_id)
+        if not row:
+            return json_error("house_not_found", 404)
+        payload = await _dod_house_econ_payload(conn, row)
     return web.json_response({"ok": True, "house": payload})
 
 
@@ -8129,6 +8149,7 @@ def create_app():
     app.router.add_get("/api/admin/houses", admin_houses_handler)
     app.router.add_put("/api/admin/houses/{house_id}/economy", admin_update_house_economy_handler)
     app.router.add_get("/api/admin/houses/{house_id}/economy-log", admin_house_economy_log_handler)
+    app.router.add_get("/api/admin/houses/{house_id}/economy", admin_house_economy_get_handler)
     app.router.add_get("/api/admin/heroes", admin_heroes_handler)
     app.router.add_get("/api/heroes", heroes_shop_handler)
     app.router.add_post("/api/heroes/{hero_key}/request", hero_request_handler)

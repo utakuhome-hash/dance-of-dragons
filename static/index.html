@@ -952,7 +952,8 @@ async function login(){msg.textContent='نگهبانان دروازه را با�
   finally{btn.disabled=false;}
  }
  async function loadCharacterOptions(){const select=document.getElementById('newCharacterProfile');select.replaceChildren(new Option('در حال دریافت فهرست شخصیت‌ها…',''));try{const d=await api('/api/profiles/public');select.replaceChildren(new Option('یک شخصیت را انتخاب کن',''));(d.profiles||[]).forEach(p=>select.add(new Option(p.character_name+(p.house?' · خاندان '+p.house:'')+(p.title?' · '+p.title:''),String(p.id))));if(!d.profiles?.length)select.replaceChildren(new Option('شخصیتی ثبت نشده است',''));}catch(e){select.replaceChildren(new Option('دریافت فهرست ناموفق بود: '+e.message,''));}}
- async function adminOpen(){document.getElementById('adminPanel').hidden=false;await Promise.all([loadPlayers(),loadLoginRequests(),loadDeviceGroups(),loadGameClockAdmin(),loadCharacterOptions(),loadMilitaryCampaigns(),loadRumorsAdmin()]);}
+ async function dodLoadHouses(){const ed=document.getElementById('adminHouseEconomyEditor');if(ed&&!ed.childNodes.length)ed.textContent='در حال دریافت خاندان‌ها…';try{const r=await api('/api/admin/houses');renderHouseEconomy(r.houses||[]);}catch(e){if(ed)ed.textContent='دریافت خاندان‌ها ناموفق بود: '+(e.message||e);}}
+ async function adminOpen(){document.getElementById('adminPanel').hidden=false;dodLoadHouses();await Promise.all([loadPlayers(),loadLoginRequests(),loadDeviceGroups(),loadGameClockAdmin(),loadCharacterOptions(),loadMilitaryCampaigns(),loadRumorsAdmin()]);}
  async function loadGameClockAdmin(){
   const status=document.getElementById('gameClockAdminStatus'),start=document.getElementById('gameClockStart'),pause=document.getElementById('gameClockPause');
   try{const d=await api('/api/game-clock');status.textContent=(d.is_running?'ساعت فعال است':'ساعت متوقف است')+' · '+d.season_label+' · سال '+Number(d.game_year).toLocaleString('fa-IR')+' AC';start.disabled=!!d.is_running;pause.disabled=!d.is_running;}
@@ -1205,6 +1206,7 @@ function renderHouseEconomy(houses){try{renderHeroAssign(houses)}catch(e){}
     catch(e){logList.textContent='دریافت سابقه ناموفق بود.'}
    }
    refresh();loadLog();
+   if(!house.auto_income){api('/api/admin/houses/'+house.id+'/economy').then(r=>{if(r&&r.house){house.auto_income=r.house.auto_income;refresh()}}).catch(()=>{})}
   };
   select.onchange=draw;draw();
  }
@@ -1239,9 +1241,9 @@ function renderHouseEconomy(houses){try{renderHeroAssign(houses)}catch(e){}
  async function loadPlayers(){
   const list=document.getElementById('playersList');list.textContent='در حال دریافت…';
   try{
-   const [first,h,profileData]=await Promise.all([api('/api/admin/players?limit=50&page=1'),api('/api/admin/houses').catch(e=>({houses:null,_err:e})),api('/api/profiles')]);
+   const [first,h,profileData]=await Promise.all([api('/api/admin/players?limit=50&page=1'),Promise.resolve({}),api('/api/profiles')]);
    const allCharacters=Array.isArray(profileData.profiles)?profileData.profiles:[];
-   if(h.houses)renderHouseEconomy(h.houses);else{const ed=document.getElementById('adminHouseEconomyEditor');if(ed)ed.textContent='دریافت خاندان‌ها ناموفق بود: '+((h._err&&h._err.message)||'خطای نامشخص');}
+   /* houses load separately */
    const d={players:[...first.players]};
    const summary=document.createElement('div');summary.className='house-save-status';
    summary.style.cssText='display:block;margin:8px 0;padding:9px;border:1px solid #80643c;border-radius:9px;line-height:1.9';
