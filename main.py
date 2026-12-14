@@ -3067,6 +3067,13 @@ def _dod_apply_admin_bonus(state, bonus, elapsed):
     return state
 
 
+def _dod_int0(v):
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 async def _dod_house_econ_payload(conn, row, state=None, stored=None, bonus=None):
     import copy
     state = _json_object(row["game_state"]) if state is None else state
@@ -3088,7 +3095,7 @@ async def _dod_house_econ_payload(conn, row, state=None, stored=None, bonus=None
     return {
         "id": row["id"], "name": row["name"], "castle": row["castle"],
         "resources": flat,
-        "annual_income": {k: int(bonus.get(k, 0) or 0) for k in _DOD_ECON_KEYS},
+        "annual_income": {k: _dod_int0(bonus.get(k)) for k in _DOD_ECON_KEYS},
         "auto_income": auto,
     }
 
@@ -3100,7 +3107,18 @@ async def admin_houses_handler(request):
     async with request.app["db"].acquire() as conn:
         rows = await conn.fetch(
             "SELECT id, name, castle, game_state, resources, annual_income FROM houses ORDER BY name")
-        houses = [await _dod_house_econ_payload(conn, r) for r in rows]
+        # DODADMINFIX
+        houses = []
+        for r in rows:
+            try:
+                houses.append(await _dod_house_econ_payload(conn, r))
+            except Exception:
+                import logging
+                logging.exception("ADMIN_HOUSES_PAYLOAD house=%s", r["id"])
+                zero = {k: 0 for k in _DOD_ECON_KEYS}
+                houses.append({"id": r["id"], "name": r["name"], "castle": r["castle"],
+                               "resources": dict(zero), "annual_income": dict(zero),
+                               "auto_income": dict(zero), "broken": True})
     return web.json_response({"ok": True, "houses": houses})
 
 

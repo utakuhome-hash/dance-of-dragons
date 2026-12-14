@@ -1239,9 +1239,9 @@ function renderHouseEconomy(houses){try{renderHeroAssign(houses)}catch(e){}
  async function loadPlayers(){
   const list=document.getElementById('playersList');list.textContent='در حال دریافت…';
   try{
-   const [first,h,profileData]=await Promise.all([api('/api/admin/players?limit=50&page=1'),api('/api/admin/houses'),api('/api/profiles')]);
+   const [first,h,profileData]=await Promise.all([api('/api/admin/players?limit=50&page=1'),api('/api/admin/houses').catch(e=>({houses:null,_err:e})),api('/api/profiles')]);
    const allCharacters=Array.isArray(profileData.profiles)?profileData.profiles:[];
-   renderHouseEconomy(h.houses||[]);
+   if(h.houses)renderHouseEconomy(h.houses);else{const ed=document.getElementById('adminHouseEconomyEditor');if(ed)ed.textContent='دریافت خاندان‌ها ناموفق بود: '+((h._err&&h._err.message)||'خطای نامشخص');}
    const d={players:[...first.players]};
    const summary=document.createElement('div');summary.className='house-save-status';
    summary.style.cssText='display:block;margin:8px 0;padding:9px;border:1px solid #80643c;border-radius:9px;line-height:1.9';
