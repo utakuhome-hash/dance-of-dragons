@@ -620,6 +620,81 @@ body{background:radial-gradient(ellipse at 50% -12%,#343344 0,#111722 42%,#070a1
 .admin-ban-btn,.admin-unban-btn{border:1px solid #8b5148;border-radius:8px;padding:7px 10px;background:#3b211e;color:#ffd6cf;font:12px Tahoma}.admin-unban-btn{border-color:#54784d;background:#213321;color:#d5f0c9}.player-row input{min-width:130px;max-width:180px;padding:8px;border:1px solid #665237;border-radius:8px;background:#14110e;color:#f1e6cf;font:12px Tahoma}
 .player-row{border-bottom:1px solid #51432f;padding:7px 0;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.player-row select{max-width:190px;min-width:130px;padding:7px;border:1px solid #78603c;border-radius:8px;background:#100e0c;color:#fff;font:12px Tahoma} .house-save-status{font-size:10px;color:#9fc9a6}
 </style>
+<style id="dodadmin">#adminPanel .dod-modal-card{width:min(100%,760px);max-height:94dvh;padding:0 0 18px;background:radial-gradient(ellipse at 50% 0,#2b2013 0,#17120d 55%,#0c0a08 100%);border:1px solid #c9a35a;box-shadow:0 0 0 3px #17120d,0 0 0 4px #7a5d2c,0 24px 80px #000c}
+#adminPanel .dod-modal-card>h2{margin:0;padding:18px 18px 6px;text-align:center;font:bold 20px 'Aref Ruqaa',Amiri,Tahoma,serif;color:#ffe3a0;letter-spacing:.5px}
+#adminPanel .dod-modal-card>h2::after{content:'فرمان‌های سلطنتی؛ هر تغییر در دم، سرنوشت خاندان‌ها را می‌نویسد';display:block;margin-top:4px;font:12px Tahoma;color:#b9a67f}
+#adminPanel .dod-close{z-index:5;left:10px;top:8px}
+.adm-tabs{position:sticky;top:0;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#120e0a;border-top:1px solid #4d3b20;border-bottom:1px solid #6b5129;scrollbar-width:none}
+.adm-tabs::-webkit-scrollbar{display:none}
+.adm-tab{flex:0 0 auto;border:1px solid #6b5129;background:#241a10;color:#e7d3a3;border-radius:999px;padding:8px 14px;font:bold 12px Tahoma;white-space:nowrap}
+.adm-tab.on{background:linear-gradient(#a57b36,#5b3d17);color:#fff3cf;border-color:#f0cd82;box-shadow:0 0 12px #d9ad5a44}
+.adm-body{padding:12px 14px}
+.adm-body hr{display:none}
+.adm-body h3{margin:6px 0 8px;color:#ffe3a0;font:bold 16px 'Aref Ruqaa',Amiri,Tahoma,serif}
+.adm-body button:not(.adm-tab):not(.ec-b):not(.ec-save){border:1px solid #a17a3e;background:#2b2013;color:#ffe8b3;border-radius:9px;padding:9px 13px;font:12px Tahoma}
+.adm-body select,.adm-body input{box-sizing:border-box}
+#adminHouseEconomySelect{font:bold 14px Tahoma!important;border-color:#c9a35a!important}
+.ec-empty{padding:26px 10px;text-align:center;color:#b9a67f;border:1px dashed #6b5129;border-radius:12px;margin-top:10px}
+.ec-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;margin-top:12px;border-radius:12px;background:linear-gradient(135deg,#3a2a14,#1b140c);border:1px solid #c9a35a}
+.ec-head b{font:bold 18px 'Aref Ruqaa',Amiri,Tahoma,serif;color:#ffe3a0}.ec-head span{font:12px Tahoma;color:#cdbb92}
+.ec-note{font-size:11px;line-height:1.9;color:#bdb08f;margin:8px 2px}
+.ec-sec{margin:12px 0;padding:10px;border:1px solid #57452d;border-radius:12px;background:#15110c}
+.ec-sec h4{margin:0 0 8px;color:#f4d998;font:bold 13px Tahoma}
+.ec-row{padding:10px;margin:8px 0;border-radius:10px;background:#1e1710;border:1px solid #3e3220}
+.ec-top{display:flex;justify-content:space-between;align-items:baseline}.ec-name{font:bold 13px Tahoma;color:#f6e7c3}.ec-cur{font:bold 17px Tahoma;color:#ffd978}
+.ec-auto{font:11px Tahoma;color:#9fc9a6;margin:3px 0 8px}.ec-auto.neg{color:#e8a38f}
+.ec-ctl{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:6px}
+.ec-ctl input{padding:9px;border-radius:8px;background:#0d0b09;color:#fff;border:1px solid #78603c;font:13px Tahoma;min-width:0}
+.ec-b{padding:9px 4px;border-radius:8px;font:bold 11px Tahoma;border:1px solid;cursor:pointer}
+.ec-b.add{background:#1f3a22;border-color:#5f9a63;color:#cdeccb}.ec-b.sub{background:#3d2220;border-color:#a2574d;color:#ffd7cf}.ec-b.set{background:#2c2a18;border-color:#b9a04a;color:#f5e6a8}
+.ec-b:disabled,.ec-save:disabled{opacity:.5}
+.ec-bonus{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font:11px Tahoma;color:#c9bda7}
+.ec-bonus input{width:120px;padding:7px;border-radius:7px;background:#0d0b09;color:#fff;border:1px solid #5b4a2c;font:12px Tahoma}
+.ec-save{width:100%;margin-top:6px;padding:12px;border-radius:10px;background:linear-gradient(#8b6734,#49321b);color:#fff0c8;border:1px solid #d5ae62;font:bold 14px Tahoma}
+.ec-status{min-height:20px;margin:10px 2px;font:12px Tahoma;color:#9fc9a6;line-height:1.8}.ec-status.bad{color:#f0a392}
+.ec-log{font:11px Tahoma;color:#d9ccb0}.ec-li{padding:7px 2px;border-bottom:1px solid #3a2f1e;display:flex;flex-direction:column;gap:2px}.ec-li small{color:#9d8d6c}
+</style>
+<script id="dodadmintabs">(function(){
+ var KEYS=[['economy',/اقتصاد/,'🏰 اقتصاد خاندان‌ها'],['clock',/ساعت/,'⏳ ساعت بازی'],['players',/مدیریت بازیکن|بازیکن‌های ثبت/,'👥 بازیکن‌ها'],['military',/لشکرکشی/,'⚔️ لشکرکشی‌ها'],['logins',/ورودهای/,'🔑 درخواست ورود'],['devices',/حساب‌های مشترک/,'📱 دستگاه‌ها'],['rumors',/شایعات/,'🕯️ شایعات'],['mail',/نامه/,'✉️ نامه‌ها']];
+ var built=false;
+ function build(){
+  if(built)return;var card=document.querySelector('#adminPanel .dod-modal-card');if(!card)return;
+  var ll=document.getElementById('loginRequestsList'),rb=document.getElementById('refreshLoginRequests');
+  if(ll&&rb&&rb.parentNode)rb.parentNode.insertBefore(ll,rb.nextSibling);
+  var h2=card.querySelector(':scope>h2');if(!h2)return;
+  var kids=Array.prototype.slice.call(card.children).filter(function(n){return n!==h2&&!n.classList.contains('dod-close')});
+  kids.forEach(function(n){if(n.tagName==='HR')n.remove()});
+  var groups=[],cur=[];
+  kids.forEach(function(n){if(n.tagName==='HR'){if(cur.length)groups.push(cur);cur=[]}else cur.push(n)});
+  if(cur.length)groups.push(cur);
+  var map={},order=[];
+  groups.forEach(function(g){
+   var t='';g.forEach(function(n){if(!t){var h=n.matches&&n.matches('h3')?n:(n.querySelector&&n.querySelector('h3'));if(h)t=h.textContent}});
+   var key=null,label=t;KEYS.forEach(function(k){if(!key&&k[1].test(t)){key=k[0];label=k[2]}});
+   key=key||('x'+order.length);
+   if(!map[key]){map[key]={label:label||'بخش',nodes:[]};order.push(key)}
+   map[key].nodes=map[key].nodes.concat(g);
+  });
+  order.sort(function(a,b){var ia=KEYS.findIndex(function(k){return k[0]===a}),ib=KEYS.findIndex(function(k){return k[0]===b});return (ia<0?99:ia)-(ib<0?99:ib)});
+  var bar=document.createElement('div');bar.className='adm-tabs';
+  var body=document.createElement('div');body.className='adm-body';
+  var panes={},btns={};
+  order.forEach(function(k){
+   var pane=document.createElement('div');pane.hidden=true;map[k].nodes.forEach(function(n){pane.appendChild(n)});panes[k]=pane;body.appendChild(pane);
+   var b=document.createElement('button');b.type='button';b.className='adm-tab';b.textContent=map[k].label;btns[k]=b;
+   b.onclick=function(){show(k)};bar.appendChild(b);
+  });
+  function show(k){order.forEach(function(x){panes[x].hidden=x!==k;btns[x].classList.toggle('on',x===k)});try{sessionStorage.setItem('dod_adm_tab',k)}catch(e){}body.scrollTop=0}
+  h2.after(bar);bar.after(body);
+  var last=null;try{last=sessionStorage.getItem('dod_adm_tab')}catch(e){}
+  show(panes[last]?last:(panes.economy?'economy':order[0]));
+  built=true;
+ }
+ var p=document.getElementById('adminPanel');if(!p)return;
+ new MutationObserver(function(){if(!p.hidden)build()}).observe(p,{attributes:true,attributeFilter:['hidden']});
+ if(!p.hidden)build();
+})();
+</script>
 <div class="shell" id="gameShell" style="display:none"><header class="mast"><div class="sigil"><img class="sigil-art" alt="نشان اژدها" src="/assets/0c48160f232d.webp"></div><div><div class="brand">DANCE OF DRAGONS</div><div class="tagline">سرنوشت وستروس در دستان خاندان‌هاست</div></div></header><nav class="nav" aria-label="بخش‌های بازی">
 <button data-page="dashboard" class="active"><img class="nav-icon" src="/assets/326944208314.webp" alt="" width="36" height="36" draggable="false"><span>داشبورد</span></button>
 <button data-page="rumors"><img class="nav-icon" src="/assets/7defa54249d6.webp" alt="" width="36" height="36" draggable="false"><span>شایعه</span></button>
@@ -1060,35 +1135,76 @@ async function login(){msg.textContent='نگهبانان دروازه را با�
 function renderHouseEconomy(houses){try{renderHeroAssign(houses)}catch(e){}
   const select=document.getElementById('adminHouseEconomySelect'),editor=document.getElementById('adminHouseEconomyEditor');
   if(!select||!editor)return;
+  const ECON=[
+   ['اصلی',[['coins','سکه','🪙'],['food','غذا','🌾'],['wood','چوب','🪵'],['stone','سنگ','🪨'],['iron','آهن','⛓️'],['subjects','رعیت','👥'],['warhorses','اسب جنگی','🐎']]],
+   ['کالاهای ویژه',[['fur','خز','🦊'],['wool','پشم','🐑'],['wine','شراب','🍷'],['spice','ادویه','🌶️'],['herbs','گیاه دارویی','🌿'],['salt','نمک','🧂'],['black_iron','آهن سیاه','🖤']]],
+   ['کالاهای اسوس',[['silk','ابریشم','🧵'],['glass','شیشه','🔮'],['leather','چرم','👜'],['steel','فولاد','⚔️'],['ivory','عاج','🦷'],['oil','روغن زیتون','🫒'],['dye','رنگ‌دانه','🎨']]]
+  ];
+  const fa=n=>Number(n||0).toLocaleString('fa-IR');
+  const sg=n=>(n>0?'+':n<0?'−':'')+fa(Math.abs(n));
   const previous=select.value;select.replaceChildren(new Option('انتخاب خاندان…',''));
   houses.forEach(h=>select.add(new Option(h.name+(h.castle?' · '+h.castle:''),String(h.id))));
   select.value=houses.some(h=>String(h.id)===previous)?previous:'';
+  const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;};
   const draw=()=>{
    const house=houses.find(h=>String(h.id)===select.value);editor.replaceChildren();
-   if(!house){editor.textContent='برای ویرایش، یک خاندان انتخاب کن.';return;}
-   const group=(title,key,desc)=>{
-    const box=document.createElement('div');box.style.cssText='border:1px solid #57452d;border-radius:10px;padding:10px;margin:10px 0';
-    const heading=document.createElement('h4');heading.textContent=title;box.append(heading);
-    const note=document.createElement('small');note.textContent=desc;note.style.cssText='display:block;color:#c9bda7;margin-bottom:8px';box.append(note);
-    const grid=document.createElement('div');grid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px';const inputs={};
-    houseResourceFields.forEach(([id,label])=>{
-     const wrap=document.createElement('label');wrap.style.cssText='font-size:11px;margin:0';wrap.append(document.createTextNode(label));
-     const input=document.createElement('input');input.type='number';input.min='0';input.step='1';input.value=String(Number((house[key]||{})[id]||0));input.style.cssText='width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:7px;background:#100e0c;color:#fff;border:1px solid #78603c';
-     wrap.append(input);grid.append(wrap);inputs[id]=input;
-    });box.append(grid);return {box,inputs};
+   if(!house){editor.append(el('div','ec-empty','برای ویرایش، یک خاندان انتخاب کن.'));return;}
+   const status=el('div','ec-status','');
+   const say=(t,bad)=>{status.textContent=t;status.className='ec-status'+(bad?' bad':'')};
+   const head=el('div','ec-head');head.append(el('b',null,house.name),el('span',null,house.castle||''));
+   const note=el('div','ec-note','تغییر ادمین روی دارایی همان لحظه ذخیره می‌شود و حداکثر تا ۱۵ ثانیه در صفحهٔ بازیکن دیده می‌شود. «بونوس سالانه» به درآمد خودکار ساختمان‌ها اضافه می‌شود و در هر سال بازی اعمال می‌شود.');
+   editor.append(head,note);
+   const cur={},auto={},bonusIn={};
+   const refresh=()=>{ECON.forEach(([,list])=>list.forEach(([k])=>{
+     if(cur[k])cur[k].textContent=fa(house.resources[k]);
+     const a=(house.auto_income||{})[k]||0,b=Number(bonusIn[k]?bonusIn[k].value:0)||0;
+     if(auto[k]){auto[k].textContent='ساختمان‌ها '+sg(a)+' · کل سالانه '+sg(a+b);auto[k].className='ec-auto'+((a+b)<0?' neg':'')}
+   }))};
+   const send=async(payload,btns)=>{
+    btns.forEach(b=>b.disabled=true);say('در حال ثبت…');
+    try{const r=await api('/api/admin/houses/'+house.id+'/economy',{method:'PUT',body:JSON.stringify(payload)});
+     if(!r||!r.house)throw Error((r&&r.error)||'پاسخ نامعتبر');
+     house.resources=r.house.resources;house.annual_income=r.house.annual_income;house.auto_income=r.house.auto_income;
+     refresh();say('✅ ثبت شد؛ بازیکن تا ۱۵ ثانیهٔ دیگر تغییر را می‌بیند.');loadLog();return true;}
+    catch(e){say('❌ ناموفق: '+(e.message||e),true);return false;}
+    finally{btns.forEach(b=>b.disabled=false);}
    };
-   const assets=group('📦 دارایی فعلی خاندان','resources','موجودی فعلی هر منبع');
-   const income=group('📈 درآمد / تولید سالانه','annual_income','مقدار درآمد یا تولید در هر سال برای هر دسته');
-   const status=document.createElement('small');status.style.cssText='display:block;margin:8px 0;color:#9fc9a6';
-   const save=document.createElement('button');save.type='button';save.textContent='ذخیره دارایی و درآمد این خاندان';save.style.cssText='width:100%;padding:10px;border-radius:8px;background:#49321b;color:#fff0c8;border:1px solid #d5ae62';
-   save.onclick=async()=>{
-    const collect=g=>{const o={};for(const [key,input] of Object.entries(g.inputs)){const v=Number(input.value);if(!Number.isSafeInteger(v)||v<0)throw Error('مقدار هر دسته باید عدد صحیح و صفر یا بیشتر باشد.');o[key]=v;}return o;};
-    let payload;try{payload={resources:collect(assets),annual_income:collect(income)}}catch(e){status.textContent=e.message;return;}
-    save.disabled=true;status.textContent='در حال ذخیره…';
-    try{const result=await api('/api/admin/houses/'+house.id+'/economy',{method:'PUT',body:JSON.stringify(payload)});Object.assign(house,result.house);status.textContent='دارایی و درآمد خاندان ذخیره شد.';}
-    catch(e){status.textContent='ذخیره ناموفق بود: '+e.message;}finally{save.disabled=false;}
-   };
-   editor.append(assets.box,income.box,save,status);
+   ECON.forEach(([title,list])=>{
+    const sec=el('section','ec-sec');sec.append(el('h4',null,title));
+    list.forEach(([k,label,icon])=>{
+     const row=el('div','ec-row');
+     const top=el('div','ec-top');top.append(el('span','ec-name',icon+' '+label));
+     const c=el('b','ec-cur','');cur[k]=c;top.append(c);
+     const a=el('div','ec-auto','');auto[k]=a;
+     const inp=el('input','ec-amt');inp.type='number';inp.inputMode='numeric';inp.min='0';inp.placeholder='مقدار';
+     const bAdd=el('button','ec-b add','＋ افزودن'),bSub=el('button','ec-b sub','－ کسر'),bSet=el('button','ec-b set','＝ تنظیم');
+     [bAdd,bSub,bSet].forEach(b=>b.type='button');
+     const val=()=>{const v=Number(inp.value);if(!inp.value||!Number.isSafeInteger(v)||v<0){say('مقدار را به‌صورت عدد صحیح و مثبت وارد کن.',true);return null}return v};
+     bAdd.onclick=async()=>{const v=val();if(v==null)return;if(await send({delta:{[k]:v}},[bAdd,bSub,bSet]))inp.value=''};
+     bSub.onclick=async()=>{const v=val();if(v==null)return;if(await send({delta:{[k]:-v}},[bAdd,bSub,bSet]))inp.value=''};
+     bSet.onclick=async()=>{const v=val();if(v==null)return;if(!confirm('موجودی '+label+' این خاندان روی '+fa(v)+' تنظیم شود؟'))return;if(await send({resources:{[k]:v}},[bAdd,bSub,bSet]))inp.value=''};
+     const ctl=el('div','ec-ctl');ctl.append(inp,bAdd,bSub,bSet);
+     const bw=el('label','ec-bonus','بونوس سالانهٔ ادمین ');
+     const bi=el('input');bi.type='number';bi.inputMode='numeric';bi.min='0';bi.value=String(Number((house.annual_income||{})[k]||0));bi.oninput=refresh;bonusIn[k]=bi;bw.append(bi);
+     row.append(top,a,ctl,bw);sec.append(row);
+    });
+    editor.append(sec);
+   });
+   const saveB=el('button','ec-save','ذخیرهٔ بونوس‌های سالانه');saveB.type='button';
+   saveB.onclick=()=>{const o={};for(const k of Object.keys(bonusIn)){const v=Number(bonusIn[k].value);if(!Number.isSafeInteger(v)||v<0){say('بونوس هر دسته باید عدد صحیح و صفر یا بیشتر باشد.',true);return}o[k]=v}send({annual_income:o},[saveB])};
+   editor.append(saveB,status);
+   const logBox=el('section','ec-sec');logBox.append(el('h4',null,'📜 آخرین تغییرات این خاندان'));const logList=el('div','ec-log','');logBox.append(logList);editor.append(logBox);
+   const names={};ECON.forEach(([,l])=>l.forEach(([k,n])=>names[k]=n));
+   async function loadLog(){
+    try{const r=await api('/api/admin/houses/'+house.id+'/economy-log');logList.replaceChildren();
+     const items=(r&&r.log)||[];if(!items.length){logList.textContent='هنوز تغییری ثبت نشده است.';return}
+     items.forEach(it=>{const parts=[];
+      Object.keys(it.after||{}).forEach(k=>parts.push((names[k]||k)+': '+fa((it.before||{})[k])+' ← '+fa(it.after[k])));
+      Object.keys(it.bonus_after||{}).forEach(k=>parts.push('بونوس '+(names[k]||k)+': '+fa((it.bonus_before||{})[k])+' ← '+fa(it.bonus_after[k])));
+      const li=el('div','ec-li');li.append(el('small',null,new Date(it.at).toLocaleString('fa-IR')),el('span',null,parts.join(' · ')||'—'));logList.append(li)});}
+    catch(e){logList.textContent='دریافت سابقه ناموفق بود.'}
+   }
+   refresh();loadLog();
   };
   select.onchange=draw;draw();
  }

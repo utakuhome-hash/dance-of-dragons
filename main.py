@@ -3001,26 +3001,123 @@ async def admin_assign_login_request_handler(request):
         return json_error("telegram_id_exists", 409)
 
 
+# DODADMINECON
+_DOD_ECON_BASE = ("coins", "food", "wood", "stone", "iron", "subjects", "warhorses")
+_DOD_ECON_SPECIAL = {
+    "fur": "fur", "wool": "wool", "wine": "wine", "spice": "spice", "herbs": "herbs",
+    "salt": "salt", "black_iron": "blackIron", "silk": "silk", "glass": "glass",
+    "leather": "leather", "steel": "steel", "ivory": "ivory", "oil": "oil", "dye": "dye",
+}
+_DOD_ECON_STORED_SPECIAL = ("fur", "wool", "wine", "spice", "herbs", "salt", "black_iron")
+_DOD_ECON_KEYS = _DOD_ECON_BASE + tuple(_DOD_ECON_SPECIAL)
+_DOD_ECON_MAX = 9000000000000
+
+
+def _dod_econ_read(state, stored):
+    res = _canonical_house_resources(stored, state.get("resources"))
+    sp = res.get("specialGoods") or {}
+    out = {}
+    for k in _DOD_ECON_BASE:
+        try:
+            out[k] = int(res.get(k, 0) or 0)
+        except (TypeError, ValueError):
+            out[k] = 0
+    for k, t in _DOD_ECON_SPECIAL.items():
+        try:
+            out[k] = int(sp.get(t, 0) or 0)
+        except (TypeError, ValueError):
+            out[k] = 0
+    return out
+
+
+def _dod_econ_write(state, stored, values):
+    res = _canonical_house_resources(stored, state.get("resources"))
+    sp = res.setdefault("specialGoods", {})
+    for k, v in values.items():
+        v = max(0, min(int(v), _DOD_ECON_MAX))
+        if k in _DOD_ECON_BASE:
+            res[k] = v
+            stored[k] = v
+        elif k in _DOD_ECON_SPECIAL:
+            sp[_DOD_ECON_SPECIAL[k]] = v
+            if k in _DOD_ECON_STORED_SPECIAL:
+                stored[k] = v
+    state["resources"] = res
+    return state, stored
+
+
+def _dod_apply_admin_bonus(state, bonus, elapsed):
+    bonus = _json_object(bonus)
+    if not bonus or not elapsed:
+        return state
+    res = state.setdefault("resources", {})
+    sp = res.setdefault("specialGoods", {})
+    for k, v in bonus.items():
+        try:
+            amt = int(v) * int(elapsed)
+        except (TypeError, ValueError):
+            continue
+        if not amt:
+            continue
+        if k in _DOD_ECON_BASE:
+            res[k] = max(0, int(res.get(k, 0) or 0) + amt)
+        elif k in _DOD_ECON_SPECIAL:
+            t = _DOD_ECON_SPECIAL[k]
+            sp[t] = max(0, int(sp.get(t, 0) or 0) + amt)
+    return state
+
+
+async def _dod_house_econ_payload(conn, row, state=None, stored=None, bonus=None):
+    import copy
+    state = _json_object(row["game_state"]) if state is None else state
+    stored = _json_object(row["resources"]) if stored is None else stored
+    bonus = _json_object(row["annual_income"]) if bonus is None else bonus
+    flat = _dod_econ_read(state, stored)
+    auto = {k: 0 for k in _DOD_ECON_KEYS}
+    try:
+        st = copy.deepcopy(state)
+        st["resources"] = _canonical_house_resources(stored, st.get("resources"))
+        before = _dod_econ_read(st, stored)
+        buffs = await _house_hero_buffs(conn, row["id"])
+        st = _apply_house_annual_income_raw(
+            st, 1, _house_special_region(row["name"]), _house_is_warden(row["name"]), buffs=buffs)
+        after = _dod_econ_read(st, {})
+        auto = {k: int(after.get(k, 0)) - int(before.get(k, 0)) for k in _DOD_ECON_KEYS}
+    except Exception:
+        pass
+    return {
+        "id": row["id"], "name": row["name"], "castle": row["castle"],
+        "resources": flat,
+        "annual_income": {k: int(bonus.get(k, 0) or 0) for k in _DOD_ECON_KEYS},
+        "auto_income": auto,
+    }
+
+
 async def admin_houses_handler(request):
     admin, error = await require_super_admin(request)
     if error is not None:
         return error
     async with request.app["db"].acquire() as conn:
-        rows = await conn.fetch("SELECT id, name, castle, treasury, food, resources, annual_income FROM houses ORDER BY name")
-    houses = []
-    for row in rows:
-        item = dict(row)
-        for field in ("resources", "annual_income"):
-            value = item.get(field) or {}
-            if isinstance(value, str):
-                import json
-                try:
-                    value = json.loads(value)
-                except (TypeError, ValueError):
-                    value = {}
-            item[field] = value
-        houses.append(item)
+        rows = await conn.fetch(
+            "SELECT id, name, castle, game_state, resources, annual_income FROM houses ORDER BY name")
+        houses = [await _dod_house_econ_payload(conn, r) for r in rows]
     return web.json_response({"ok": True, "houses": houses})
+
+
+def _dod_clean_econ_map(source, signed):
+    if source is None:
+        return {}
+    if not isinstance(source, dict):
+        raise ValueError("invalid_economy_data")
+    out = {}
+    for key, raw in source.items():
+        if key not in _DOD_ECON_KEYS or isinstance(raw, bool):
+            raise ValueError("invalid_resource_category")
+        amount = int(raw)
+        if abs(amount) > _DOD_ECON_MAX or (amount < 0 and not signed):
+            raise ValueError("invalid_resource_amount")
+        out[key] = amount
+    return out
 
 
 async def admin_update_house_economy_handler(request):
@@ -3031,44 +3128,85 @@ async def admin_update_house_economy_handler(request):
     try:
         house_id = int(request.match_info["house_id"])
         data = await request.json()
-        allowed = {"wood","stone","iron","coins","food","subjects","warhorses","fur","wool","wine","spice","herbs","black_iron","salt"}
-        cleaned = []
-        for field in ("resources", "annual_income"):
-            source = data.get(field, {})
-            if not isinstance(source, dict):
-                return json_error("invalid_economy_data")
-            values = {}
-            for key, raw in source.items():
-                if key not in allowed or isinstance(raw, bool):
-                    return json_error("invalid_resource_category")
-                amount = int(raw)
-                if amount < 0 or amount > 9000000000000:
-                    return json_error("invalid_resource_amount")
-                values[key] = amount
-            cleaned.append(values)
-        resources, annual_income = cleaned
+        if not isinstance(data, dict):
+            return json_error("invalid_economy_data")
+        set_vals = _dod_clean_econ_map(data.get("resources"), False)
+        delta_vals = _dod_clean_econ_map(data.get("delta"), True)
+        income_vals = _dod_clean_econ_map(data.get("annual_income"), False)
+        note = str(data.get("note") or "")[:200]
     except (ValueError, TypeError):
         return json_error("invalid_economy_data")
     async with request.app["db"].acquire() as conn:
-        row = await conn.fetchrow(
-            """UPDATE houses
-               SET resources = $1::jsonb, annual_income = $2::jsonb,
-                   treasury = COALESCE(($1::jsonb->>'coins')::bigint, treasury),
-                   food = COALESCE(($1::jsonb->>'food')::bigint, food)
-               WHERE id = $3
-               RETURNING id, name, treasury, food, resources, annual_income""",
-            json.dumps(resources, ensure_ascii=False),
-            json.dumps(annual_income, ensure_ascii=False),
-            house_id,
-        )
-    if not row:
-        return json_error("house_not_found", 404)
-    result = dict(row)
-    for field in ("resources", "annual_income"):
-        value = result.get(field) or {}
-        if isinstance(value, str):
-            result[field] = json.loads(value)
-    return web.json_response({"ok": True, "house": result})
+        async with conn.transaction():
+            await conn.execute("""CREATE TABLE IF NOT EXISTS admin_economy_log (
+                id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, admin_id BIGINT,
+                before JSONB, after JSONB, bonus_before JSONB, bonus_after JSONB,
+                note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+            row = await conn.fetchrow(
+                "SELECT id, name, castle, game_state, resources, annual_income FROM houses WHERE id=$1 FOR UPDATE",
+                house_id)
+            if not row:
+                return json_error("house_not_found", 404)
+            state = _json_object(row["game_state"])
+            stored = _json_object(row["resources"])
+            bonus = _json_object(row["annual_income"])
+            before = _dod_econ_read(state, stored)
+            new = dict(before)
+            for k, v in set_vals.items():
+                new[k] = v
+            for k, v in delta_vals.items():
+                new[k] = max(0, min(new[k] + v, _DOD_ECON_MAX))
+            changed = {k: new[k] for k in _DOD_ECON_KEYS if new[k] != before[k]}
+            if changed:
+                state, stored = _dod_econ_write(state, stored, changed)
+            bonus_before = dict(bonus)
+            bonus.update(income_vals)
+            await conn.execute(
+                """UPDATE houses SET game_state=$1::jsonb, resources=$2::jsonb, annual_income=$3::jsonb,
+                       treasury=COALESCE($4::bigint, treasury), food=COALESCE($5::bigint, food),
+                       game_state_updated_at=NOW()
+                   WHERE id=$6""",
+                json.dumps(state, ensure_ascii=False), json.dumps(stored, ensure_ascii=False),
+                json.dumps(bonus, ensure_ascii=False),
+                new["coins"], new["food"], house_id)
+            if changed or income_vals:
+                await conn.execute(
+                    """INSERT INTO admin_economy_log (house_id, admin_id, before, after, bonus_before, bonus_after, note)
+                       VALUES ($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7)""",
+                    house_id, admin.get("id"),
+                    json.dumps({k: before[k] for k in changed}, ensure_ascii=False),
+                    json.dumps(changed, ensure_ascii=False),
+                    json.dumps({k: bonus_before.get(k, 0) for k in income_vals}, ensure_ascii=False),
+                    json.dumps(income_vals, ensure_ascii=False), note)
+            payload = await _dod_house_econ_payload(conn, row, state, stored, bonus)
+    return web.json_response({"ok": True, "house": payload})
+
+
+async def admin_house_economy_log_handler(request):
+    admin, error = await require_super_admin(request)
+    if error is not None:
+        return error
+    try:
+        house_id = int(request.match_info["house_id"])
+    except (ValueError, TypeError):
+        return json_error("invalid_economy_data")
+    import json
+    async with request.app["db"].acquire() as conn:
+        await conn.execute("""CREATE TABLE IF NOT EXISTS admin_economy_log (
+            id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, admin_id BIGINT,
+            before JSONB, after JSONB, bonus_before JSONB, bonus_after JSONB,
+            note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+        rows = await conn.fetch(
+            """SELECT before, after, bonus_before, bonus_after, note, created_at
+               FROM admin_economy_log WHERE house_id=$1 ORDER BY id DESC LIMIT 20""", house_id)
+    items = []
+    for r in rows:
+        items.append({
+            "before": _json_object(r["before"]), "after": _json_object(r["after"]),
+            "bonus_before": _json_object(r["bonus_before"]), "bonus_after": _json_object(r["bonus_after"]),
+            "note": r["note"] or "", "at": r["created_at"].isoformat(),
+        })
+    return web.json_response({"ok": True, "log": items})
 
 
 async def admin_assign_castle_handler(request):
@@ -6282,7 +6420,7 @@ async def _settle_trade_contracts(conn, game_year):
 async def _settle_all_house_annual_income(conn, game_year):
     import json
     rows = await conn.fetch(
-        "SELECT id, name, game_state, resources FROM houses ORDER BY id FOR UPDATE"
+        "SELECT id, name, game_state, resources, annual_income FROM houses ORDER BY id FOR UPDATE"
     )
     settled = 0
     for row in rows:
@@ -6305,6 +6443,7 @@ async def _settle_all_house_annual_income(conn, game_year):
                 state, elapsed, _house_special_region(row["name"]), _house_is_warden(row["name"]),
                 buffs=await _house_hero_buffs(conn, row["id"])
             )
+            state = _dod_apply_admin_bonus(state, row["annual_income"], elapsed)
             state["_lastIncomeYear"] = int(game_year)
         resources = state.get("resources") or {}
         special = resources.get("specialGoods") or {}
@@ -6460,7 +6599,7 @@ async def my_house_state_handler(request):
     import json
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
-            row = await conn.fetchrow("SELECT game_state, resources, game_state_updated_at FROM houses WHERE id=$1 FOR UPDATE", player["house_id"])
+            row = await conn.fetchrow("SELECT game_state, resources, annual_income, game_state_updated_at FROM houses WHERE id=$1 FOR UPDATE", player["house_id"])
             if not row:
                 return json_error("house_not_found", 404)
             state = _json_object(row["game_state"])
@@ -6493,6 +6632,7 @@ async def my_house_state_handler(request):
                         state, elapsed, _house_special_region(player.get("house_name")), _house_is_warden(player.get("house_name")),
                         buffs=await _house_hero_buffs(conn, player["house_id"])
                     )
+                    state = _dod_apply_admin_bonus(state, row["annual_income"], elapsed)
                     state["_lastIncomeYear"] = year
                     changed = True
             if changed:
@@ -7970,6 +8110,7 @@ def create_app():
     app.router.add_post("/api/admin/login-requests/{telegram_id}/assign", admin_assign_login_request_handler)
     app.router.add_get("/api/admin/houses", admin_houses_handler)
     app.router.add_put("/api/admin/houses/{house_id}/economy", admin_update_house_economy_handler)
+    app.router.add_get("/api/admin/houses/{house_id}/economy-log", admin_house_economy_log_handler)
     app.router.add_get("/api/admin/heroes", admin_heroes_handler)
     app.router.add_get("/api/heroes", heroes_shop_handler)
     app.router.add_post("/api/heroes/{hero_key}/request", hero_request_handler)
