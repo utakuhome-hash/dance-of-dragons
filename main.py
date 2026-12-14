@@ -1862,7 +1862,7 @@ async def marriage_ceremony_handler(request):
             state=_json_object(house["game_state"])
             state["resources"]=resources
             bonus_expires=await conn.fetchval(
-                "SELECT (NOW()+($1::text || ' days')::interval)",ceremony["days"]
+                "SELECT (NOW()+($1::text || ' days')::interval)",str(int(ceremony["days"]))
             )
             state["publicSatisfactionBonus"]=ceremony["bonus"]
             state["publicSatisfactionBonusExpiresAt"]=bonus_expires.isoformat()
@@ -1887,7 +1887,7 @@ async def marriage_ceremony_handler(request):
                     satisfaction_bonus=$2,
                     satisfaction_expires_at=NOW()+($3::text || ' days')::interval
                 WHERE id=$4
-            """,level,ceremony["bonus"],ceremony["days"],marriage_id)
+            """,level,ceremony["bonus"],str(int(ceremony["days"])),marriage_id)
     return web.json_response({"ok":True,"ceremony":ceremony,"message":"ceremony_confirmed"})
 
 
