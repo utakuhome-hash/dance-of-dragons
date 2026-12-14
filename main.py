@@ -1914,6 +1914,71 @@ async def wedding_invite_all_handler(request):
     return web.json_response({"ok":True,"message":"all_players_invited","result":result})
 
 
+# DODINVSEL
+def _dod_inv_name(n):
+    parts = [p.strip() for p in str(n or "").split("|")]
+    return (parts[1] if len(parts) > 1 and parts[1] else parts[0]) or "?"
+
+
+async def wedding_invite_targets_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    async with request.app["db"].acquire() as conn:
+        chars = await conn.fetch("""
+            SELECT cp.id, cp.character_name, p.id AS player_id, p.house_id, h.name AS house_name
+            FROM character_profiles cp
+            JOIN players p ON p.id = cp.owner_player_id AND p.is_active = TRUE
+            LEFT JOIN houses h ON h.id = p.house_id
+            WHERE p.id <> $1
+            ORDER BY h.name NULLS LAST, cp.character_name
+            LIMIT 1000
+        """, player["id"])
+        houses = await conn.fetch("""
+            SELECT h.id, h.name, COUNT(p.id) AS members
+            FROM houses h JOIN players p ON p.house_id = h.id AND p.is_active = TRUE
+            WHERE p.id <> $1
+            GROUP BY h.id, h.name ORDER BY h.name
+        """, player["id"])
+    return web.json_response({
+        "ok": True,
+        "characters": [{"id": int(r["id"]), "name": _dod_inv_name(r["character_name"]), "player_id": int(r["player_id"]), "house_id": r["house_id"], "house_name": r["house_name"]} for r in chars],
+        "houses": [{"id": int(r["id"]), "name": r["name"], "members": int(r["members"])} for r in houses],
+    })
+
+
+async def wedding_invite_selected_handler(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        marriage_id = int(request.match_info["marriage_id"])
+        data = await request.json()
+        profile_ids = [int(x) for x in (data.get("profile_ids") or [])][:500]
+        house_ids = [int(x) for x in (data.get("house_ids") or [])][:100]
+    except Exception:
+        return json_error("invalid_invite")
+    if not profile_ids and not house_ids:
+        return json_error("invalid_invite")
+    async with request.app["db"].acquire() as conn:
+        marriage = await conn.fetchrow("SELECT * FROM marriages WHERE id=$1", marriage_id)
+        if not marriage or player["id"] not in (marriage["groom_player_id"], marriage["bride_player_id"]):
+            return json_error("marriage_not_found_or_not_yours", 404)
+        if not marriage["ceremony_level"]:
+            return json_error("choose_ceremony_first")
+        rows = await conn.fetch("""
+            INSERT INTO wedding_invitations (marriage_id, invited_player_id)
+            SELECT DISTINCT $1::bigint, p.id FROM players p
+            WHERE p.is_active = TRUE AND p.id <> $2 AND p.id <> $3 AND (
+                p.id IN (SELECT owner_player_id FROM character_profiles WHERE id = ANY($4::bigint[]) AND owner_player_id IS NOT NULL)
+                OR p.house_id = ANY($5::bigint[])
+            )
+            ON CONFLICT (marriage_id, invited_player_id) DO NOTHING
+            RETURNING id
+        """, marriage_id, marriage["groom_player_id"], marriage["bride_player_id"], profile_ids, house_ids)
+    return web.json_response({"ok": True, "invited": len(rows)})
+
+
 async def wedding_invitation_respond_handler(request):
     player=await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -8127,6 +8192,8 @@ def create_app():
     app.router.add_post("/api/marriage/proposals/{proposal_id}/respond", marriage_proposal_respond_handler)
     app.router.add_post("/api/marriage/{marriage_id}/ceremony", marriage_ceremony_handler)
     app.router.add_post("/api/marriage/{marriage_id}/invite", wedding_invite_all_handler)
+    app.router.add_get("/api/marriage/invite-targets", wedding_invite_targets_handler)
+    app.router.add_post("/api/marriage/{marriage_id}/invite-selected", wedding_invite_selected_handler)
     app.router.add_post("/api/marriage/invitations/{invitation_id}/respond", wedding_invitation_respond_handler)
     app.router.add_post("/api/marriage/invitations/{invitation_id}/gift", wedding_gift_handler)
     app.router.add_get("/api/family", family_handler)
