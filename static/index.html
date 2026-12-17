@@ -922,7 +922,7 @@ async function login(){msg.textContent='نگهبانان دروازه را با�
    if(!tg||!tg.initData){
     msg.textContent='برای ورود با کامپیوتر، هویتت را از طریق ربات تلگرام تأیید کن.';
     const button=document.createElement('button');button.type='button';button.textContent='ورود با کامپیوتر از طریق ربات';button.style.cssText='margin-top:12px';
-    button.onclick=beginDesktopLogin;document.querySelector('.auth-card').append(button);
+    button.onclick=beginDesktopLogin;{const _o=document.getElementById('dodDeskBtn');if(_o)_o.remove();button.id='dodDeskBtn';document.querySelector('.auth-card').append(button);}
     retry.hidden=false;return;
    }
    tg.ready();tg.expand();
