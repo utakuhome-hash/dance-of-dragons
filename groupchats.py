@@ -27,6 +27,8 @@ def compute_desired(players, guests):
         if len(ids) >= 2: out['house:%s' % h] = set(ids)
     for r, ids in by_region.items():
         if len(ids) >= 2: out['region:%s' % r] = set(ids)
+    for p in players:
+        if p.get('telegram_id') and p.get('castle'): out.setdefault('castle:%s' % p['castle'], set()).add(p['id'])
     tg = {p['id'] for p in players if p.get('telegram_id')}
     for g in guests:
         k = 'house:%s' % g['house_id']
@@ -48,17 +50,36 @@ def plan_actions(desired, members, bound_keys):
             rem.append((key, pid))
     return inv, rem
 
-def parse_bind_target(arg, houses):
-    """arg text -> ('house', id, name) | ('region', key, label) | None. houses: [(id,name)]"""
+REGION_ALIAS = {
+    'north': ['north', 'the north', 'نورث', 'شمال'],
+    'vale': ['vale', 'the vale', 'ویل', 'دره', 'دره ویل', 'وی ل'],
+    'river': ['riverlands', 'river', 'ریورلندز', 'ریورلند', 'رودخانه', 'رودخانه‌ای', 'سرزمین‌های رودخانه‌ای', 'سرزمین رودخانه‌ای'],
+    'iron': ['iron', 'ironislands', 'iron islands', 'آیرن آیلندز', 'ایرن آیلندز', 'جزایر آهنی', 'جزایر آهن', 'آهنی'],
+    'west': ['west', 'westerlands', 'وسترلندز', 'وسترلند', 'غرب'],
+    'crown': ['crown', 'crownlands', 'کراونلند', 'کراونلندز', 'کرون لند', 'تاج', 'سرزمین‌های تاج', 'سرزمین تاج'],
+    'storm': ['storm', 'stormlands', 'استورملندز', 'استورم لندز', 'طوفان', 'سرزمین‌های طوفان'],
+    'reach': ['reach', 'the reach', 'ریچ'],
+    'dorne': ['dorne', 'دورن'],
+}
+
+def region_names_help():
+    return '\n'.join('• %s ← %s' % (REGION_FA[k], ' ، '.join(v[:2] + [x for x in v if re.search('[\u0600-\u06FF]', x)][:3])) for k, v in REGION_ALIAS.items())
+
+def parse_bind_target(arg, houses, canon=None):
+    """arg -> ('region',key,label) | ('house',id,name) | ('castle',canonical,canonical) | None"""
     a = nz(arg)
     if not a: return None
-    for k, fa in REGION_FA.items():
-        if a == k or a == nz(fa) or a == nz(fa.split('(')[0]):
-            return ('region', k, fa)
+    for k, names in REGION_ALIAS.items():
+        if a in {nz(x) for x in names} or a == nz(REGION_FA[k]):
+            return ('region', k, REGION_FA[k])
     for hid, name in houses:
         n = nz(name)
-        if a == n or a == nz('خاندان' + name) or a == nz('خاندان' + str(name)):
+        if a in (n, nz('خاندان' + str(name)), nz('house' + str(name))):
             return ('house', hid, name)
+    if canon:
+        for cand in (arg, re.sub('^(قلعه|گپ|گروه)', '', str(arg).strip())):
+            c = canon(cand)
+            if c: return ('castle', c, c)
     for hid, name in houses:
         if nz(name) and (nz(name) in a or a in nz(name)):
             return ('house', hid, name)
@@ -88,7 +109,7 @@ async def game_running(c):
         return False
 
 async def load_players(c):
-    rows = await c.fetch("""SELECT p.id, p.username, p.telegram_id, p.role, p.house_id, p.is_super_admin, h.name AS house_name
+    rows = await c.fetch("""SELECT p.id, p.username, p.telegram_id, p.role, p.house_id, p.is_super_admin, p.castle_name, h.name AS house_name
                             FROM players p LEFT JOIN houses h ON h.id=p.house_id
                             WHERE p.is_active = TRUE AND p.telegram_id IS NOT NULL""")
     out = []
@@ -96,6 +117,7 @@ async def load_players(c):
         d = dict(r)
         d['region'] = S['region'](d.get('house_name')) if d.get('house_name') else None
         if d['region'] and str(d['region']).startswith('essos'): d['region'] = None
+        d['castle'] = S['canon'](d.get('castle_name')) if d.get('castle_name') else None
         out.append(d)
     return out
 
@@ -225,6 +247,11 @@ def fire_game_start():
     kick()
 
 # ---------------- handlers ----------------
+def HELP_BIND(houses):
+    return ('این‌ها را می‌شناسم؛ بعد از /bind بنویسید:\n\n🗺 اقلیم‌ها:\n' + region_names_help() +
+            '\n\n🏰 قلعه (گپ مخصوص بازیکنِ آن قلعه): مثل «/bind دراگون‌استون» یا «/bind کینگزلندینگ» یا «/bind ایری»\n\n🏠 خاندان: ' +
+            ' ، '.join(n for _, n in houses))
+
 async def is_admin(c, tg):
     r = await c.fetchrow("SELECT 1 FROM players WHERE telegram_id=$1 AND (is_super_admin=TRUE OR role='admin') AND is_active", tg)
     return bool(r)
@@ -244,14 +271,53 @@ def build_router():
                 return await m.answer('این دستور را داخل خودِ گروه بفرستید (ربات باید ادمین گروه باشد).')
             arg = (m.text or '').split(None, 1)[1] if len((m.text or '').split(None, 1)) > 1 else ''
             houses = [(h['id'], h['name']) for h in await c.fetch("SELECT id, name FROM houses")]
-            t = parse_bind_target(arg, houses)
-            if not t: return await m.answer('نام خاندان یا اقلیم را بنویسید؛ مثل:\n/bind استارک\n/bind شمال')
+            t = parse_bind_target(arg, houses, S['canon'])
+            if not t: return await m.answer(HELP_BIND(houses))
             await ensure_tables()
             key = '%s:%s' % (t[0], t[1])
             await c.execute("""INSERT INTO chat_groups(key,kind,ref,title,chat_id,bound_at) VALUES($1,$2,$3,$4,$5,NOW())
                                ON CONFLICT(key) DO UPDATE SET chat_id=$5,title=$4,bound_at=NOW()""", key, t[0], str(t[1]), m.chat.title or t[2], m.chat.id)
         await m.answer('🏰 این گپ به «%s» گره خورد. با شروع بازی لینک‌ها فقط برای اعضای شایسته فرستاده می‌شود.' % t[2])
         kick()
+
+    @r.message(Command('names'))
+    async def names(m: Message):
+        p = await pool()
+        async with p.acquire() as c:
+            if not await is_admin(c, m.from_user.id): return
+            houses = [(h['id'], h['name']) for h in await c.fetch("SELECT id, name FROM houses")]
+        await m.answer(HELP_BIND(houses))
+
+    @r.channel_post(Command('setchannel'))
+    async def setchannel(m: Message):
+        # sent inside the announcement channel (bot must be admin there with post rights)
+        p = await pool()
+        async with p.acquire() as c:
+            await ensure_tables()
+            await c.execute("""INSERT INTO chat_groups(key,kind,ref,title,chat_id,bound_at) VALUES('announce','announce','',$1,$2,NOW())
+                               ON CONFLICT(key) DO UPDATE SET chat_id=$2,title=$1,bound_at=NOW()""", m.chat.title or 'بیانیه', m.chat.id)
+        try: await S['bot'].send_message(m.chat.id, '📜 این کانال، کانال بیانیه‌ها شد.')
+        except Exception: pass
+
+    @r.message(Command('ba'))
+    async def ba(m: Message):
+        bot = S['bot']
+        if m.from_user is None: return
+        src = m.reply_to_message
+        if not src:
+            return await m.reply('روی متنِ بیانیه ریپلای بزنید و /ba بفرستید.')
+        p = await pool()
+        async with p.acquire() as c:
+            ok = await c.fetchrow("SELECT 1 FROM players WHERE telegram_id=$1 AND is_active", m.from_user.id)
+            ch = await c.fetchrow("SELECT chat_id FROM chat_groups WHERE key='announce'")
+        if not ok: return
+        if not ch: return await m.reply('کانال بیانیه هنوز بسته نشده؛ داخل کانال /setchannel بفرستید (ربات باید ادمین کانال باشد).')
+        try:
+            await bot.copy_message(chat_id=ch['chat_id'], from_chat_id=m.chat.id, message_id=src.message_id)
+            await m.reply('📜 بیانیه عیناً در کانال گذاشته شد.')
+        except Exception as e:
+            log.warning('ba: %r', e)
+            await m.reply('نشد؛ مطمئن شوید ربات در کانال ادمین است و اجازهٔ ارسال پیام دارد.')
 
     @r.message(Command('groups'))
     async def groups(m: Message):
@@ -267,8 +333,8 @@ def build_router():
         lines = []
         for k in sorted(desired):
             kind, ref = k.split(':', 1)
-            nm = houses.get(ref, ref) if kind == 'house' else REGION_FA.get(ref, ref)
-            lines.append('%s %s (%d نفر) — %s' % ('🏠' if kind == 'house' else '🗺', nm, len(desired[k]), '✅ بسته' if k in bound and bound[k]['chat_id'] else '⚠️ هنوز /bind نشده'))
+            nm = houses.get(ref, ref) if kind == 'house' else (REGION_FA.get(ref, ref) if kind == 'region' else ref)
+            lines.append('%s %s (%d نفر) — %s' % (('🏠' if kind == 'house' else ('🗺' if kind == 'region' else '🏰')), nm, len(desired[k]), '✅ بسته' if k in bound and bound[k]['chat_id'] else '⚠️ هنوز /bind نشده'))
         await m.answer('\n'.join(lines) or 'هنوز خاندان یا اقلیمی با دو بازیکن یا بیشتر نیست.')
 
     @r.message(Command('mylinks'))
