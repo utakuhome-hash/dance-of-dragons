@@ -1,0 +1,376 @@
+# -*- coding: utf-8 -*-
+"""Telegram group chats for houses & regions + the knight messenger. Hooked into main.py by royal_chats.py."""
+import asyncio, logging, time, re
+import charvoice
+
+log = logging.getLogger("groupchats")
+REGION_FA = {
+    'north': 'شمال', 'vale': 'دره (ویل)', 'river': 'سرزمین‌های رودخانه‌ای', 'iron': 'جزایر آهنی',
+    'west': 'غرب (وسترلندز)', 'crown': 'سرزمین‌های تاج', 'storm': 'سرزمین‌های طوفان', 'reach': 'ریچ', 'dorne': 'دورن',
+}
+LINK_DAYS = 3
+S = {}  # runtime: bot, pool_getter, canon, region, kick
+
+def nz(s): return str(s or '').replace('\u200c', '').replace(' ', '').lower()
+
+# ---------------- pure logic ----------------
+def compute_desired(players, guests):
+    """players: [{id, telegram_id, house_id, region}], guests: [{player_id, house_id}].
+    returns {group_key: set(player_id)}; chat exists only if >=2 members."""
+    by_house, by_region = {}, {}
+    for p in players:
+        if not p.get('telegram_id'): continue
+        if p.get('house_id'): by_house.setdefault(p['house_id'], set()).add(p['id'])
+        if p.get('region'): by_region.setdefault(p['region'], set()).add(p['id'])
+    out = {}
+    for h, ids in by_house.items():
+        if len(ids) >= 2: out['house:%s' % h] = set(ids)
+    for r, ids in by_region.items():
+        if len(ids) >= 2: out['region:%s' % r] = set(ids)
+    tg = {p['id'] for p in players if p.get('telegram_id')}
+    for g in guests:
+        k = 'house:%s' % g['house_id']
+        if k in out and g['player_id'] in tg: out[k].add(g['player_id'])
+        elif g['player_id'] in tg and any(p['house_id'] == g['house_id'] for p in players):
+            out.setdefault(k, set()).add(g['player_id'])
+    return out
+
+def plan_actions(desired, members, bound_keys):
+    """members: {(key, pid): status}. returns (to_invite[(key,pid)], to_remove[(key,pid)])."""
+    inv, rem = [], []
+    for key, pids in desired.items():
+        if key not in bound_keys: continue
+        for pid in pids:
+            if members.get((key, pid)) not in ('invited', 'joined'):
+                inv.append((key, pid))
+    for (key, pid), st in members.items():
+        if st in ('invited', 'joined') and pid not in desired.get(key, set()):
+            rem.append((key, pid))
+    return inv, rem
+
+def parse_bind_target(arg, houses):
+    """arg text -> ('house', id, name) | ('region', key, label) | None. houses: [(id,name)]"""
+    a = nz(arg)
+    if not a: return None
+    for k, fa in REGION_FA.items():
+        if a == k or a == nz(fa) or a == nz(fa.split('(')[0]):
+            return ('region', k, fa)
+    for hid, name in houses:
+        n = nz(name)
+        if a == n or a == nz('خاندان' + name) or a == nz('خاندان' + str(name)):
+            return ('house', hid, name)
+    for hid, name in houses:
+        if nz(name) and (nz(name) in a or a in nz(name)):
+            return ('house', hid, name)
+    return None
+
+# ---------------- db ----------------
+DDL = [
+ """CREATE TABLE IF NOT EXISTS chat_groups(key TEXT PRIMARY KEY, kind TEXT, ref TEXT, title TEXT, chat_id BIGINT, bound_at TIMESTAMPTZ DEFAULT NOW())""",
+ """CREATE TABLE IF NOT EXISTS chat_members(group_key TEXT, player_id INT, telegram_id BIGINT, invite_link TEXT, status TEXT, invited_at TIMESTAMPTZ DEFAULT NOW(), joined_at TIMESTAMPTZ, PRIMARY KEY(group_key, player_id))""",
+ """CREATE TABLE IF NOT EXISTS chat_guests(player_id INT, house_id INT, character_name TEXT, home_castle TEXT, approved_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY(player_id, house_id))""",
+ """CREATE TABLE IF NOT EXISTS chat_travel_requests(id SERIAL PRIMARY KEY, player_id INT, character_name TEXT, home_castle TEXT, dest_castle TEXT, host_house_id INT, status TEXT DEFAULT 'pending', created_at TIMESTAMPTZ DEFAULT NOW())""",
+]
+
+async def pool():
+    return S['pool_getter']()
+
+async def ensure_tables():
+    p = await pool()
+    async with p.acquire() as c:
+        for q in DDL: await c.execute(q)
+
+async def game_running(c):
+    try:
+        r = await c.fetchrow("SELECT is_running FROM game_clock WHERE id=1")
+        return bool(r and r['is_running'])
+    except Exception:
+        return False
+
+async def load_players(c):
+    rows = await c.fetch("""SELECT p.id, p.username, p.telegram_id, p.role, p.house_id, p.is_super_admin, h.name AS house_name
+                            FROM players p LEFT JOIN houses h ON h.id=p.house_id
+                            WHERE p.is_active = TRUE AND p.telegram_id IS NOT NULL""")
+    out = []
+    for r in rows:
+        d = dict(r)
+        d['region'] = S['region'](d.get('house_name')) if d.get('house_name') else None
+        if d['region'] and str(d['region']).startswith('essos'): d['region'] = None
+        out.append(d)
+    return out
+
+async def char_name(c, player_id, username=None):
+    r = await c.fetchrow("SELECT character_name FROM character_profiles WHERE owner_player_id=$1 LIMIT 1", player_id)
+    if not r and username:
+        r = await c.fetchrow("SELECT character_name FROM character_profiles WHERE LOWER(character_name)=LOWER($1) LIMIT 1", username)
+    return r['character_name'] if r else None
+
+def group_title_of(row):
+    return row['title'] or row['key']
+
+# ---------------- reconcile ----------------
+_lock = asyncio.Lock()
+
+async def reconcile(force=False):
+    if _lock.locked(): return
+    async with _lock:
+        bot = S['bot']; p = await pool()
+        async with p.acquire() as c:
+            if not force and not await game_running(c): return
+            groups = {r['key']: r for r in await c.fetch("SELECT * FROM chat_groups WHERE chat_id IS NOT NULL")}
+            if not groups: return
+            players = await load_players(c)
+            guests = [dict(r) for r in await c.fetch("SELECT player_id, house_id FROM chat_guests")]
+            members = {(r['group_key'], r['player_id']): r['status'] for r in await c.fetch("SELECT group_key, player_id, status FROM chat_members")}
+            names = {pl['id']: pl for pl in players}
+            desired = compute_desired(players, guests)
+            inv, rem = plan_actions(desired, members, set(groups))
+            for key, pid in inv:
+                g = groups[key]; pl = names.get(pid)
+                if not pl: continue
+                try:
+                    link = await bot.create_chat_invite_link(g['chat_id'], name=('p%s' % pid)[:32], creates_join_request=True,
+                                                             expire_date=int(time.time()) + LINK_DAYS * 86400)
+                    await c.execute("""INSERT INTO chat_members(group_key,player_id,telegram_id,invite_link,status,invited_at)
+                                       VALUES($1,$2,$3,$4,'invited',NOW())
+                                       ON CONFLICT(group_key,player_id) DO UPDATE SET invite_link=$4,status='invited',telegram_id=$3,invited_at=NOW()""",
+                                    key, pid, pl['telegram_id'], link.invite_link)
+                    ch = await char_name(c, pid, pl.get('username'))
+                    await bot.send_message(pl['telegram_id'], charvoice.invite_text(ch, group_title_of(g)) + '\n\n' + link.invite_link)
+                except Exception as e:
+                    log.warning('invite failed %s %s: %r', key, pid, e)
+            for key, pid in rem:
+                g = groups.get(key)
+                row = await c.fetchrow("SELECT telegram_id, invite_link, status FROM chat_members WHERE group_key=$1 AND player_id=$2", key, pid)
+                if not row or not g: continue
+                try:
+                    if row['invite_link']:
+                        try: await bot.revoke_chat_invite_link(g['chat_id'], row['invite_link'])
+                        except Exception: pass
+                    if row['status'] == 'joined':
+                        await bot.ban_chat_member(g['chat_id'], row['telegram_id'])
+                        await bot.unban_chat_member(g['chat_id'], row['telegram_id'], only_if_banned=True)
+                except Exception as e:
+                    log.warning('remove failed %s %s: %r', key, pid, e)
+                await c.execute("UPDATE chat_members SET status='removed' WHERE group_key=$1 AND player_id=$2", key, pid)
+
+async def loop_task():
+    try:
+        await asyncio.sleep(5); await ensure_tables()
+    except Exception as e:
+        log.warning('chat tables: %r', e)
+    while True:
+        try:
+            await asyncio.wait_for(S['kick'].wait(), 90)
+        except asyncio.TimeoutError:
+            pass
+        S['kick'].clear()
+        try: await reconcile()
+        except Exception as e: log.warning('reconcile: %r', e)
+
+def kick():
+    try: S['kick'].set()
+    except Exception: pass
+
+# ---------------- travel ----------------
+async def on_travel(player, character_name, home_castle, destination):
+    """called after the game's own travel update. never raises."""
+    try:
+        await ensure_tables()
+        p = await pool(); bot = S['bot']
+        async with p.acquire() as c:
+            if destination == home_castle:
+                await c.execute("DELETE FROM chat_guests WHERE character_name=$1 AND home_castle=$2", character_name, home_castle)
+                await c.execute("UPDATE chat_travel_requests SET status='ended' WHERE character_name=$1 AND home_castle=$2 AND status IN ('pending','approved')", character_name, home_castle)
+                kick(); return
+            houses = await c.fetch("SELECT id, name, castle FROM houses")
+            host = next((h for h in houses if S['canon'](h['castle']) == destination), None)
+            if not host or host['id'] == player.get('house_id'): return
+            g = await c.fetchrow("SELECT chat_id FROM chat_groups WHERE key=$1 AND chat_id IS NOT NULL", 'house:%s' % host['id'])
+            if not g: return
+            en = charvoice.english_key(character_name)
+            owner = await c.fetchrow("SELECT owner_player_id FROM character_profiles WHERE LOWER(character_name) LIKE $1 AND owner_player_id IS NOT NULL LIMIT 1", '%' + en.lower() + '%') if en else None
+            pid = owner['owner_player_id'] if owner else player['id']
+            dup = await c.fetchrow("SELECT id FROM chat_travel_requests WHERE player_id=$1 AND host_house_id=$2 AND status='pending'", pid, host['id'])
+            if dup: return
+            rid = await c.fetchval("INSERT INTO chat_travel_requests(player_id,character_name,home_castle,dest_castle,host_house_id) VALUES($1,$2,$3,$4,$5) RETURNING id",
+                                   pid, character_name, home_castle, destination, host['id'])
+            leaders = await c.fetch("SELECT telegram_id FROM players WHERE house_id=$1 AND is_active AND telegram_id IS NOT NULL ORDER BY CASE WHEN role='house_leader' THEN 0 ELSE 1 END, id", host['id'])
+            leaders = [l['telegram_id'] for l in leaders]
+            top = leaders[:1] if any(True for _ in leaders) else []
+            lead_only = await c.fetch("SELECT telegram_id FROM players WHERE house_id=$1 AND is_active AND role='house_leader' AND telegram_id IS NOT NULL", host['id'])
+            targets = [l['telegram_id'] for l in lead_only] or top
+        from aiogram.utils.keyboard import InlineKeyboardBuilder
+        kb = InlineKeyboardBuilder()
+        kb.button(text='✅ می‌پذیرم', callback_data='gc:ok:%s' % rid)
+        kb.button(text='❌ رد می‌کنم', callback_data='gc:no:%s' % rid)
+        kb.adjust(2)
+        who = charvoice.profile_for(character_name)
+        for t in targets:
+            try:
+                await bot.send_message(t, '🐎 %s %s با تقاضای ورود به «%s» به سوی دژ شما آمده.\nاگر بپذیرید، لینک گپ خاندان شما فقط برای او فرستاده می‌شود.' % (who['hon'], who['name'], host['name']), reply_markup=kb.as_markup())
+            except Exception as e:
+                log.warning('notify leader: %r', e)
+        try:
+            await bot.send_message(player.get('telegram_id') or 0, '🕊 درخواست ورود به گپ «%s» برای بزرگِ آن خاندان فرستاده شد؛ پس از تأیید، لینک به تو می‌رسد.' % host['name'])
+        except Exception: pass
+    except Exception as e:
+        log.warning('on_travel: %r', e)
+
+def fire_travel(player, character_name, home_castle, destination):
+    try: asyncio.create_task(on_travel(dict(player), character_name, home_castle, destination))
+    except Exception: pass
+
+def fire_game_start():
+    kick()
+
+# ---------------- handlers ----------------
+async def is_admin(c, tg):
+    r = await c.fetchrow("SELECT 1 FROM players WHERE telegram_id=$1 AND (is_super_admin=TRUE OR role='admin') AND is_active", tg)
+    return bool(r)
+
+def build_router():
+    from aiogram import Router, F
+    from aiogram.filters import Command
+    from aiogram.types import Message, CallbackQuery, ChatJoinRequest
+    r = Router(name='groupchats')
+
+    @r.message(Command('bind'))
+    async def bind(m: Message):
+        p = await pool()
+        async with p.acquire() as c:
+            if not await is_admin(c, m.from_user.id): return
+            if m.chat.type not in ('group', 'supergroup'):
+                return await m.answer('این دستور را داخل خودِ گروه بفرستید (ربات باید ادمین گروه باشد).')
+            arg = (m.text or '').split(None, 1)[1] if len((m.text or '').split(None, 1)) > 1 else ''
+            houses = [(h['id'], h['name']) for h in await c.fetch("SELECT id, name FROM houses")]
+            t = parse_bind_target(arg, houses)
+            if not t: return await m.answer('نام خاندان یا اقلیم را بنویسید؛ مثل:\n/bind استارک\n/bind شمال')
+            await ensure_tables()
+            key = '%s:%s' % (t[0], t[1])
+            await c.execute("""INSERT INTO chat_groups(key,kind,ref,title,chat_id,bound_at) VALUES($1,$2,$3,$4,$5,NOW())
+                               ON CONFLICT(key) DO UPDATE SET chat_id=$5,title=$4,bound_at=NOW()""", key, t[0], str(t[1]), m.chat.title or t[2], m.chat.id)
+        await m.answer('🏰 این گپ به «%s» گره خورد. با شروع بازی لینک‌ها فقط برای اعضای شایسته فرستاده می‌شود.' % t[2])
+        kick()
+
+    @r.message(Command('groups'))
+    async def groups(m: Message):
+        if m.chat.type != 'private': return
+        p = await pool()
+        async with p.acquire() as c:
+            if not await is_admin(c, m.from_user.id): return
+            await ensure_tables()
+            players = await load_players(c)
+            desired = compute_desired(players, [dict(x) for x in await c.fetch("SELECT player_id, house_id FROM chat_guests")])
+            houses = {str(h['id']): h['name'] for h in await c.fetch("SELECT id,name FROM houses")}
+            bound = {x['key']: x for x in await c.fetch("SELECT * FROM chat_groups")}
+        lines = []
+        for k in sorted(desired):
+            kind, ref = k.split(':', 1)
+            nm = houses.get(ref, ref) if kind == 'house' else REGION_FA.get(ref, ref)
+            lines.append('%s %s (%d نفر) — %s' % ('🏠' if kind == 'house' else '🗺', nm, len(desired[k]), '✅ بسته' if k in bound and bound[k]['chat_id'] else '⚠️ هنوز /bind نشده'))
+        await m.answer('\n'.join(lines) or 'هنوز خاندان یا اقلیمی با دو بازیکن یا بیشتر نیست.')
+
+    @r.message(Command('mylinks'))
+    async def mylinks(m: Message):
+        if m.chat.type != 'private': return
+        p = await pool()
+        async with p.acquire() as c:
+            if not await game_running(c): return await m.answer('بازی هنوز آغاز نشده؛ لینک‌ها با آغاز بازی می‌رسند.')
+            await c.execute("UPDATE chat_members SET status='removed' WHERE telegram_id=$1 AND status='invited'", m.from_user.id)
+        kick(); await reconcile()
+        await m.answer('🕊 اگر گپی برای تو باز است، لینکش همین الان رسید.')
+
+    @r.chat_join_request()
+    async def join_req(jr: ChatJoinRequest):
+        bot = S['bot']; p = await pool()
+        link = jr.invite_link.invite_link if jr.invite_link else None
+        ok = False
+        async with p.acquire() as c:
+            row = await c.fetchrow("""SELECT m.group_key, m.player_id, m.telegram_id, g.title FROM chat_members m
+                                      JOIN chat_groups g ON g.key=m.group_key
+                                      WHERE m.invite_link=$1 AND m.status='invited' AND g.chat_id=$2""", link, jr.chat.id) if link else None
+            if row and row['telegram_id'] == jr.from_user.id:
+                players = await load_players(c)
+                guests = [dict(x) for x in await c.fetch("SELECT player_id, house_id FROM chat_guests")]
+                if row['player_id'] in compute_desired(players, guests).get(row['group_key'], set()):
+                    ok = True
+            if ok:
+                try: await bot.approve_chat_join_request(jr.chat.id, jr.from_user.id)
+                except Exception as e: log.warning('approve: %r', e); ok = False
+            if ok:
+                await c.execute("UPDATE chat_members SET status='joined', joined_at=NOW() WHERE group_key=$1 AND player_id=$2", row['group_key'], row['player_id'])
+                try: await bot.revoke_chat_invite_link(jr.chat.id, link)
+                except Exception: pass
+                ch = await char_name(c, row['player_id'])
+                try: await bot.send_message(jr.from_user.id, charvoice.welcome_text(ch, row['title']))
+                except Exception: pass
+            else:
+                try: await bot.decline_chat_join_request(jr.chat.id, jr.from_user.id)
+                except Exception: pass
+                admins = await c.fetch("SELECT telegram_id FROM players WHERE is_super_admin=TRUE AND telegram_id IS NOT NULL")
+                for a in admins:
+                    try: await bot.send_message(a['telegram_id'], '🚫 ورود غیرمجاز به گپ «%s» رد شد (کاربر %s، @%s).' % (jr.chat.title, jr.from_user.id, jr.from_user.username or '-'))
+                    except Exception: pass
+
+    @r.callback_query(F.data.startswith('gc:'))
+    async def decide(q: CallbackQuery):
+        _, act, rid = q.data.split(':')
+        p = await pool(); bot = S['bot']
+        async with p.acquire() as c:
+            req = await c.fetchrow("SELECT * FROM chat_travel_requests WHERE id=$1", int(rid))
+            me = await c.fetchrow("SELECT id, house_id, is_super_admin, role FROM players WHERE telegram_id=$1 AND is_active", q.from_user.id)
+            if not req or not me or (me['house_id'] != req['host_house_id'] and not me['is_super_admin']):
+                return await q.answer('این درخواست به تو مربوط نیست.', show_alert=True)
+            if req['status'] != 'pending':
+                return await q.answer('این درخواست پیش‌تر پاسخ گرفته.', show_alert=True)
+            if act == 'ok':
+                await c.execute("UPDATE chat_travel_requests SET status='approved' WHERE id=$1", req['id'])
+                await c.execute("INSERT INTO chat_guests(player_id,house_id,character_name,home_castle) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+                                req['player_id'], req['host_house_id'], req['character_name'], req['home_castle'])
+            else:
+                await c.execute("UPDATE chat_travel_requests SET status='rejected' WHERE id=$1", req['id'])
+            tr = await c.fetchrow("SELECT telegram_id FROM players WHERE id=$1", req['player_id'])
+        who = charvoice.profile_for(req['character_name'])
+        try: await q.message.edit_text(q.message.text + ('\n\n✅ پذیرفته شد.' if act == 'ok' else '\n\n❌ رد شد.'))
+        except Exception: pass
+        await q.answer('انجام شد')
+        if tr and tr['telegram_id'] and act != 'ok':
+            try: await bot.send_message(tr['telegram_id'], '🚪 دروازه‌بانِ آن دژ درخواستِ %s %s را نپذیرفت.' % (who['hon'], who['name']))
+            except Exception: pass
+        if act == 'ok': await reconcile(force=False)
+
+    @r.message(F.text & ~F.text.startswith('/'))
+    async def voice(m: Message):
+        bot = S['bot']
+        if m.from_user is None or m.from_user.is_bot: return
+        text = m.text or ''
+        if m.chat.type != 'private':
+            me = S.get('me')
+            if me is None:
+                me = S['me'] = await bot.get_me()
+            uname = '@' + (me.username or '')
+            addressed = (uname.lower() in text.lower()) or (m.reply_to_message and m.reply_to_message.from_user and m.reply_to_message.from_user.id == me.id) \
+                        or any(w in text for w in ('شوالیه', 'ربات'))
+            if not addressed: return
+            text = text.replace(uname, '')
+        if not charvoice.cooldown_ok((m.chat.id, m.from_user.id), 25): return
+        p = await pool(); ch = None
+        try:
+            async with p.acquire() as c:
+                pl = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", m.from_user.id)
+                if pl: ch = await char_name(c, pl['id'], pl['username'])
+        except Exception: pass
+        await m.reply(charvoice.reply_for(ch, text))
+    return r
+
+def setup(dp, bot, pool_getter, canon, region):
+    S.update(bot=bot, pool_getter=pool_getter, canon=canon, region=region, kick=asyncio.Event())
+    dp.include_router(build_router())
+
+async def on_app_startup(app):
+    app['chat_task'] = asyncio.create_task(loop_task())
+
+async def on_app_cleanup(app):
+    t = app.get('chat_task')
+    if t: t.cancel()

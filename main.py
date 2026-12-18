@@ -1469,6 +1469,10 @@ async def character_travel_update_handler(request):
                 character_name, home_castle, destination, travel_type, player["id"],
             )
             updated_at = row["updated_at"].isoformat()
+    try:
+        globals()["_GC"].fire_travel(player, character_name, home_castle, destination)  # DODCHATS
+    except Exception:
+        pass
     return web.json_response({
         "ok": True,
         "character_name": character_name,
@@ -6897,6 +6901,10 @@ async def admin_game_clock_start_handler(request):
             if not row["is_running"]:
                 await conn.execute("UPDATE game_clock SET is_running = TRUE, started_at = NOW() WHERE id = 1")
             clock = await read_game_clock(conn)
+    try:
+        globals()["_GC"].fire_game_start()  # DODCHATS
+    except Exception:
+        pass
     return web.json_response({"ok": True, **clock})
 
 
@@ -8272,6 +8280,15 @@ def create_app():
     app.router.add_post("/api/mail/{letter_id}/read", mail_read_handler)
     app.router.add_get("/{tail:.*}", webapp_fallback_handler)
 
+    # DODCHATS
+    try:
+        import groupchats as _gc
+        _gc.setup(dp, bot, lambda: app.get("db"), canonical_travel_castle, _house_special_region)
+        app.on_startup.append(_gc.on_app_startup)
+        app.on_cleanup.append(_gc.on_app_cleanup)
+        globals()["_GC"] = _gc
+    except Exception:
+        logging.exception("groupchats setup failed")
     SimpleRequestHandler(dispatcher=dp, bot=bot).register(app, path=WEBHOOK_PATH)
     setup_application(app, dp, bot=bot)
 
