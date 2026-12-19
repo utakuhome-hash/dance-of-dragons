@@ -121,6 +121,12 @@ def register(r):
                     await q.message.edit_text('🛡 %s دوئل را نپذیرفت. گاهی صبر هم شجاعت است.' % html.escape(d['b_name']), parse_mode='HTML')
                     return await q.answer()
                 await c.execute("UPDATE chat_duels SET status='accepted' WHERE id=$1", did)
+                if d['kind'] in ('dice', 'wine'):  # DODV15
+                    await _alter(c)
+                    st0 = auto_init(d)
+                    await c.execute("UPDATE chat_duels SET choices=$2 WHERE id=$1", did, json.dumps(st0))
+                    await q.message.edit_text(auto_text(d, st0), reply_markup=auto_kb(d, st0), parse_mode='HTML')
+                    return await q.answer()
                 if d['kind'] == 'joust':  # DODV14
                     await _alter(c)
                     await q.message.edit_text(joust_text(d, {}), reply_markup=joust_kb(did), parse_mode='HTML')
@@ -128,6 +134,8 @@ def register(r):
                 kb = InlineKeyboardBuilder(); kb.button(text='📜 ارسال سناریو', callback_data='gcd:sc:%s' % did)
                 await q.message.edit_text('✅ دوئل «%s» پذیرفته شد: %s ⚔️ %s\nهر دو سناریوی خود را از طریق دکمهٔ زیر به ربات بسپارید؛ ربات آن را به راوی می‌رساند.' % (KINDS[d['kind']], html.escape(d['a_name']), html.escape(d['b_name'])), reply_markup=kb.as_markup(), parse_mode='HTML')
                 return await q.answer()
+            if act in ('dc', 'wn'):  # DODV15
+                return await auto_cb(q, c, d, did, parts)
             if act == 'js':  # DODV14
                 return await joust_cb(q, c, d, did, parts)
             if act == 'sc':
@@ -223,3 +231,80 @@ async def joust_cb(q, c, d, did, parts):
     except Exception: pass
     mine = ch.get(str(q.from_user.id), {})
     return await q.answer('انتخاب تو — سپر: %s | نیزه: %s' % (ZONES[mine['s']][0] if 's' in mine else '…', ZONES[mine['l']][0] if 'l' in mine else '…'))
+
+
+# ---------- DODV15: dice + wine ----------
+import json, random as _rnd
+WINE_BAD = ['%s زیر میز رفت و آواز بلبل خواند! 🥴', '%s با صورت در جام افتاد و تالار از خنده ترکید! 🍷', '%s چنان مست شد که لُرد را «بابا» صدا کرد! 😵']
+
+def auto_init(d):
+    a, b = str(d['a_tg']), str(d['b_tg'])
+    if d['kind'] == 'dice': return {'r': {}}
+    return {'tol': {a: _rnd.randint(8, 14), b: _rnd.randint(8, 14)}, 'lv': {a: 0, b: 0}, 'cups': {a: 0, b: 0}, 'bread': {a: 2, b: 2}, 'turn': a}
+
+def auto_kb(d, st):
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+    b = InlineKeyboardBuilder()
+    if d['kind'] == 'dice':
+        b.button(text='🎲 تاس بینداز', callback_data='gcd:dc:%s:r' % d['id'])
+    else:
+        b.button(text='🍷 بنوش', callback_data='gcd:wn:%s:d' % d['id']); b.button(text='🍞 نان بخور', callback_data='gcd:wn:%s:b' % d['id']); b.button(text='🏳️ تسلیم', callback_data='gcd:wn:%s:q' % d['id'])
+        b.adjust(2, 1)
+    return b.as_markup()
+
+def _name(d, tg): return d['a_name'] if str(tg) == str(d['a_tg']) else d['b_name']
+
+def auto_text(d, st):
+    A, B = html.escape(d['a_name']), html.escape(d['b_name'])
+    if d['kind'] == 'dice':
+        def s(tg, n): return ('🎲 %s' % st['r'][str(tg)]) if str(tg) in st['r'] else '⏳ منتظر'
+        return '🎲 دوئل شانس: %s ⚔️ %s\n\nهرکس تاسِ بیست‌وجهیِ خود را بیندازد؛ عدد بزرگ‌تر برنده است.\n\n%s: %s\n%s: %s' % (A, B, A, s(d['a_tg'], 0), B, s(d['b_tg'], 0))
+    def hint(tg):
+        k = str(tg); r = st['lv'][k] / float(st['tol'][k])
+        return '😐 هشیار' if r < 0.4 else '🙂 سرخوش' if r < 0.7 else '🥴 تلوتلو'
+    return ('🍷 دوئل شرب‌خوری: %s ⚔️ %s\n\nنوبتی بنوشید؛ هر جام کمی مستت می‌کند. «نان» از مستی می‌کاهد (هرکس ۲ نان دارد). هر که تاب نیاورد زیر میز می‌رود و می‌بازد.\n\n'
+            '%s: %d جام، %s، نان %d\n%s: %d جام، %s، نان %d\n\nنوبتِ %s'
+            % (A, B, A, st['cups'][str(d['a_tg'])], hint(d['a_tg']), st['bread'][str(d['a_tg'])], B, st['cups'][str(d['b_tg'])], hint(d['b_tg']), st['bread'][str(d['b_tg'])], html.escape(_name(d, st['turn']))))
+
+async def auto_cb(q, c, d, did, parts):
+    kind = 'dice' if parts[1] == 'dc' else 'wine'
+    if d['kind'] != kind: return await q.answer()
+    if q.from_user.id not in (d['a_tg'], d['b_tg']): return await q.answer('این دوئل مال تو نیست.', show_alert=True)
+    act = parts[3]; me = str(q.from_user.id); other = str(d['b_tg'] if q.from_user.id == d['a_tg'] else d['a_tg'])
+    await _alter(c); end = None; note = None
+    async with c.transaction():
+        row = await c.fetchrow("SELECT * FROM chat_duels WHERE id=$1 FOR UPDATE", did)
+        if row['status'] != 'accepted': return await q.answer('دوئل بسته شده.', show_alert=True)
+        st = json.loads(row['choices'] or '{}')
+        if not st: st = auto_init(row)
+        if kind == 'dice':
+            if me in st['r']: return await q.answer('تاس خودت را انداخته‌ای.', show_alert=True)
+            st['r'][me] = _rnd.randint(1, 20)
+            if len(st['r']) == 2:
+                ra, rb = st['r'][str(row['a_tg'])], st['r'][str(row['b_tg'])]
+                if ra == rb: st['r'] = {}; note = 'هر دو %d آوردید! تاس‌ها دوباره باید بیفتند.' % ra
+                else: end = (row['a_name'], row['b_name'], ra, rb) if ra > rb else (row['b_name'], row['a_name'], rb, ra)
+            else: note = 'تاس تو: %d' % st['r'][me]
+        else:
+            if st['turn'] != me: return await q.answer('نوبت تو نیست.', show_alert=True)
+            if act == 'q': end = (_name(row, other), _name(row, me), None, 'تسلیم')
+            elif act == 'b':
+                if st['bread'][me] <= 0: return await q.answer('نانت تمام شد!', show_alert=True)
+                st['bread'][me] -= 1; st['lv'][me] = max(0, st['lv'][me] - _rnd.randint(1, 3)); st['turn'] = other; note = 'نان خوردی؛ سبک‌تر شدی.'
+            else:
+                st['cups'][me] += 1; st['lv'][me] += _rnd.randint(1, 3); st['turn'] = other
+                if st['lv'][me] > st['tol'][me]: end = (_name(row, other), _name(row, me), None, 'مست')
+                else: note = 'جام %d را سر کشیدی.' % st['cups'][me]
+        if end: await c.execute("UPDATE chat_duels SET status='done', choices=$2 WHERE id=$1", did, json.dumps(st))
+        else: await c.execute("UPDATE chat_duels SET choices=$2 WHERE id=$1", did, json.dumps(st))
+    if end:
+        w, l, x, y = end; W, L = html.escape(w), html.escape(l)
+        if kind == 'dice': s = '🎲 دوئل شانس: %s ⚔️ %s\n\n%s: %s | %s: %s\n\n🏆 %s برندهٔ تاس‌هاست و بخت با او یار بود!' % (html.escape(row['a_name']), html.escape(row['b_name']), W, x, L, y, W)
+        elif y == 'تسلیم': s = '🍷 دوئل شرب‌خوری\n\n🏳️ %s تسلیم شد؛ 🏆 %s برنده است و جامش هنوز پر است!' % (L, W)
+        else: s = '🍷 دوئل شرب‌خوری\n\n%s\n\n🏆 %s برنده است؛ او هنوز سرِ پاست!' % (_rnd.choice(WINE_BAD) % L, W)
+        try: await q.message.edit_text(s, parse_mode='HTML')
+        except Exception as e: log.warning('auto edit: %r', e)
+        return await q.answer('پایان!')
+    try: await q.message.edit_text(auto_text(row, st), reply_markup=auto_kb(row, st), parse_mode='HTML')
+    except Exception: pass
+    return await q.answer(note or 'ثبت شد')
