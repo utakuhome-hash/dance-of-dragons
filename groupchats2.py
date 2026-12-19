@@ -498,3 +498,6 @@ def register(r):
 
     import wsgame as _wg  # DODV19
     _wg.register(r)
+
+    import music as _mus  # DODV21
+    _mus.register(r)
