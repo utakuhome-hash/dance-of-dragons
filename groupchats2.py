@@ -286,6 +286,33 @@ def fire_start_announce():
     try: asyncio.create_task(announce_ws('🔔 شیپورها نواخته شد؛ بازی آغاز گشت! تاج‌ها بر سرها، شمشیرها در نیام. زمستان، آتش و خون در راه است.'))
     except Exception: pass
 
+
+# ---------- rumors / panel ----------
+async def post_rumor(text):
+    await announce_ws('🗣 شایعه‌ای در بازار پیچید: «%s»' % text.strip()[:500])
+
+def fire_rumor(text):
+    try:
+        if banwords.find_bad(text): return
+        asyncio.create_task(post_rumor(text))
+    except Exception: pass
+
+async def set_admin_menus():
+    """each super admin gets the admin panel as menu button; players keep the game."""
+    await asyncio.sleep(10)
+    base = g.S.get('base_url')
+    if not base: return
+    try:
+        from aiogram.types import MenuButtonWebApp, WebAppInfo
+        p = await g.pool()
+        async with p.acquire() as c:
+            rows = await c.fetch("SELECT telegram_id FROM players WHERE is_super_admin=TRUE AND role='admin' AND is_active AND telegram_id IS NOT NULL")
+        for r in rows:
+            try:
+                await g.S['bot'].set_chat_menu_button(chat_id=r['telegram_id'], menu_button=MenuButtonWebApp(text='👑 پنل ادمین', web_app=WebAppInfo(url=base.rstrip('/') + '/admin')))
+            except Exception as e: log.warning('menu btn: %r', e)
+    except Exception as e: log.warning('set_admin_menus: %r', e)
+
 # ---------- handlers ----------
 def register(r):
     from aiogram import F
@@ -316,6 +343,43 @@ def register(r):
                 key = (await bound_map(c)).get(u.chat.id)
                 if key:
                     await c.execute("UPDATE chat_members SET status='left' WHERE group_key=$1 AND telegram_id=$2 AND status='joined'", key, u.new_chat_member.user.id)
+
+    @r.message(Command('rumor'))
+    async def rumor(m: Message):
+        if m.chat.type != 'private': return
+        parts = (m.text or '').split(None, 1)
+        if len(parts) < 2: return await m.reply('بنویس: /rumor متنِ شایعه\nشایعه بی‌نام در تالار وستروس منتشر می‌شود (روزی ۵ بار).')
+        txt = parts[1].strip()
+        if len(txt) > 500: return await m.reply('شایعه حداکثر ۵۰۰ حرف است.')
+        p = await g.pool()
+        async with p.acquire() as c:
+            me = await player_by_tg(c, m.from_user.id)
+            if not me: return
+            extra = [x['word'] for x in await c.fetch("SELECT word FROM chat_badwords")] if await c.fetchval("SELECT to_regclass('chat_badwords')") else []
+            if banwords.find_bad(txt, extra): return await m.reply('🚫 این شایعه در شأن تالار نیست.')
+            n = await c.fetchval("SELECT COUNT(*) FROM game_rumors WHERE author_player_id=$1 AND created_at::date=CURRENT_DATE", me['id'])
+            if int(n or 0) >= 5: return await m.reply('امروز پنج شایعه پراکندی؛ فردا دوباره.')
+            await c.execute("INSERT INTO game_rumors(author_player_id, content) VALUES($1,$2)", me['id'], txt)
+        await post_rumor(txt)
+        await m.reply('🕊 شایعه بی‌نام پراکنده شد.')
+
+    @r.message(Command('panel'))
+    async def panel(m: Message):
+        if m.chat.type != 'private' or not g.S.get('base_url'): return
+        p = await g.pool()
+        async with p.acquire() as c:
+            if not await g.is_admin(c, m.from_user.id): return
+        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='👑 پنل فرمانروا', web_app=WebAppInfo(url=g.S['base_url'].rstrip('/') + '/admin'))],
+                                                   [InlineKeyboardButton(text='🎮 ورود به بازی', web_app=WebAppInfo(url=g.S['base_url'].rstrip('/') + '/'))]])
+        await m.answer('پنل مدیریت و بازی:', reply_markup=kb)
+
+    @r.message(Command('play'))
+    async def play(m: Message):
+        if m.chat.type != 'private' or not g.S.get('base_url'): return
+        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
+        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='🎮 ورود به بازی', web_app=WebAppInfo(url=g.S['base_url'].rstrip('/') + '/'))]])
+        await m.answer('🐉 دروازهٔ بازی:', reply_markup=kb)
 
     @r.message(Command('fortune'))
     async def fortune(m: Message):

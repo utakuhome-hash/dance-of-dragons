@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>پنل فرمانروا</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&family=Lalezar&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0b10;--s1:#17141c;--s2:#211c28;--line:#3a3042;--gold:#d9b25f;--gold2:#f3d58b;--red:#c9444a;--green:#58a878;--blue:#6a8fd0;--tx:#f0e7d4;--mut:#a59a86}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:radial-gradient(ellipse at 80% -10%,#3a2a4a 0,transparent 45%),radial-gradient(ellipse at 0% 30%,#2a2433 0,transparent 40%),var(--bg);color:var(--tx);font-family:Vazirmatn,Tahoma,sans-serif;min-height:100%}
+body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+header{position:sticky;top:0;z-index:20;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;background:linear-gradient(180deg,#1d1724ee,#0d0b10ee);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+.crown{font-size:28px;filter:drop-shadow(0 0 10px #d9b25f66)}
+header h1{margin:0;font:400 21px Lalezar,Vazirmatn;color:var(--gold2)}
+header small{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+header .sp{flex:1}
+.ibtn{border:1px solid var(--line);background:var(--s2);color:var(--tx);border-radius:12px;padding:9px 12px;font:inherit;font-size:13px}
+main{max-width:760px;margin:0 auto;padding:14px 14px 20px}
+.sec{display:none;animation:in .25s}.sec.on{display:block}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h2{font:400 18px Lalezar,Vazirmatn;color:var(--gold2);margin:4px 2px 12px;display:flex;align-items:center;gap:8px}
+h2::after{content:'';flex:1;height:1px;background:linear-gradient(270deg,var(--line),transparent)}
+.card{background:linear-gradient(160deg,var(--s2),var(--s1));border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 8px 22px #0006}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.stat b{display:block;font-size:24px;color:var(--gold2)}.stat span{font-size:12px;color:var(--mut)}
+.stat.alert b{color:var(--red)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sp{flex:1}
+.row>input{flex:1;min-width:0;width:auto}
+.name{font-weight:700;font-size:15px}.sub{color:var(--mut);font-size:12px}
+.chip{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;border:1px solid var(--line);background:#0003;color:var(--mut)}
+.chip.g{color:var(--gold2);border-color:#d9b25f88}.chip.r{color:#ff9a9e;border-color:#c9444a99}.chip.ok{color:#9fe0b8;border-color:#58a87888}
+button{font:inherit;cursor:pointer}
+.btn{border:0;border-radius:12px;padding:10px 16px;font-weight:700;font-size:13px;color:#1a1306;background:linear-gradient(180deg,var(--gold2),var(--gold))}
+.btn.sec2{background:var(--s2);color:var(--tx);border:1px solid var(--line)}
+.btn.red{background:linear-gradient(180deg,#e0646a,var(--red));color:#fff}
+.btn.green{background:linear-gradient(180deg,#7bc89a,var(--green));color:#05140b}
+.btn.sm{padding:6px 11px;font-size:12px;border-radius:10px}
+.btn:disabled{opacity:.5}
+input,select,textarea{width:100%;background:#0b0910;border:1px solid var(--line);border-radius:11px;color:var(--tx);padding:10px 12px;font:inherit;font-size:14px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--gold)}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 2px 4px}
+.clock{display:flex;align-items:center;gap:14px}
+.clock .big{font-size:34px}
+.pager{display:flex;justify-content:center;gap:8px;margin:10px 0}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:30;background:linear-gradient(0deg,#0d0b10,#17141cf2);border-top:1px solid var(--line);display:flex;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));overflow-x:auto;gap:2px}
+nav button{flex:1 0 62px;background:none;border:0;color:var(--mut);padding:6px 2px;font-size:11px;border-radius:12px;position:relative}
+nav button i{display:block;font-style:normal;font-size:21px;margin-bottom:2px}
+nav button.on{color:var(--gold2);background:#d9b25f1a}
+nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;border-radius:99px;font-size:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#000d;border:1px solid var(--gold);color:var(--tx);padding:10px 18px;border-radius:99px;font-size:13px;z-index:99;opacity:0;pointer-events:none;transition:.25s;max-width:90%}
+.toast.on{opacity:1}.toast.bad{border-color:var(--red)}
+.modal{position:fixed;inset:0;background:#000a;z-index:60;display:none;align-items:flex-end;justify-content:center}
+.modal.on{display:flex}
+.sheet{width:100%;max-width:760px;max-height:88vh;overflow:auto;background:var(--s1);border:1px solid var(--line);border-radius:22px 22px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.sheet h3{margin:0 0 10px;font:400 18px Lalezar,Vazirmatn;color:var(--gold2)}
+.res{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.res div{background:#0006;border:1px solid var(--line);border-radius:10px;padding:6px;text-align:center;font-size:11px;color:var(--mut)}.res b{display:block;color:var(--tx);font-size:14px}
+.empty{text-align:center;color:var(--mut);padding:26px 0}
+.letter{border-bottom:1px solid var(--line);padding:9px 0;font-size:13px}.letter:last-child{border:0}
+.warn{border-color:#c9444a88;background:linear-gradient(160deg,#2a1519,#17141c)}
+.login{max-width:380px;margin:18vh auto;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="crown">👑</div>
+  <div><h1>پنل فرمانروا</h1><small id="who">در حال ورود…</small></div>
+  <div class="sp"></div>
+  <button class="ibtn" onclick="loadAll()">🔄</button>
+  <a class="ibtn" href="/" style="text-decoration:none;color:inherit">🎮 بازی</a>
+</header>
+<main id="main">
+<div id="gate" class="card login" style="display:none"></div>
+
+<section id="s-home" class="sec on">
+  <h2>🏰 نمای کلی</h2>
+  <div class="card"><div class="clock"><div class="big" id="clkIc">⏳</div>
+    <div class="sp"><div class="name" id="clkT">…</div><div class="sub" id="clkS"></div></div></div>
+    <div class="row" style="margin-top:12px"><button class="btn green sp" onclick="clock('start')">▶️ شروع ساعت بازی</button><button class="btn red sp" onclick="clock('pause')">⏸ توقف</button></div></div>
+  <div class="grid" id="stats"></div>
+  <h2 style="margin-top:16px">⚡ میان‌بر</h2>
+  <div class="grid">
+    <button class="btn sec2" onclick="go('req')">📥 درخواست‌ها</button>
+    <button class="btn sec2" onclick="go('mil')">⚔️ لشکرکشی‌ها</button>
+    <button class="btn sec2" onclick="go('chat')">💬 گپ‌ها و اخبار</button>
+    <button class="btn sec2" onclick="go('tools')">🛠 ابزار</button>
+  </div>
+</section>
+
+<section id="s-pl" class="sec">
+  <h2>👥 بازیکنان</h2>
+  <div class="row"><input id="plQ" placeholder="جستجوی نام، آیدی یا تلگرام‌آیدی…" onkeydown="if(event.key==='Enter')loadPlayers(1)"><button class="btn" onclick="loadPlayers(1)">🔍</button></div>
+  <div id="plList" style="margin-top:12px"></div><div class="pager" id="plPager"></div>
+</section>
+
+<section id="s-ho" class="sec">
+  <h2>🏯 خاندان‌ها و اقتصاد</h2>
+  <div id="hoList"></div>
+</section>
+
+<section id="s-mil" class="sec">
+  <h2>⚔️ لشکرکشی‌ها</h2>
+  <div id="milList"></div>
+  <h2 style="margin-top:16px">🛡 بازرسی ارتش</h2>
+  <div id="audit"></div>
+</section>
+
+<section id="s-req" class="sec">
+  <h2>📥 درخواست ورود به خاندان</h2><div id="joinList"></div>
+  <h2 style="margin-top:16px">🔑 ورودهای ناشناس</h2><div id="loginList"></div>
+  <h2 style="margin-top:16px">🗡 خرید قهرمان</h2><div id="heroList"></div>
+</section>
+
+<section id="s-chat" class="sec">
+  <h2>📣 خبر در تالار وستروس</h2>
+  <div class="card"><textarea id="newsT" rows="3" maxlength="800" placeholder="متن خبر (مثلاً: «نبرد در …»)"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn sp" onclick="sendNews()">📢 انتشار</button></div></div>
+  <h2>💬 گروه‌ها</h2>
+  <div class="row" style="margin-bottom:10px"><button class="btn sec2 sp" onclick="reconcile()">🔁 ارسال لینک‌های جا‌مانده</button></div>
+  <div id="chatList"></div>
+  <h2 style="margin-top:16px">🕊 آخرین نامه‌ها</h2><div id="mailList" class="card"></div>
+  <h2>🗣 شایعه‌ها</h2><div id="rumList" class="card"></div>
+</section>
+
+<section id="s-tools" class="sec">
+  <h2>🛠 ابزار</h2>
+  <div class="card warn"><div class="name">⚠️ بازنشانی اقتصاد</div><div class="sub">موجودی همهٔ خاندان‌ها به حالت اولیه برمی‌گردد.</div>
+    <div class="row" style="margin-top:10px"><button class="btn red sm" onclick="danger('economy')">بازنشانی اقتصاد</button></div></div>
+  <div class="card warn"><div class="name">☠️ بازنشانی کل بازی</div><div class="sub">سال و فصل و وضعیت بازی به ابتدا برمی‌گردد و ساعت متوقف می‌شود.</div>
+    <div class="row" style="margin-top:10px"><button class="btn red sm" onclick="danger('game-state')">بازنشانی کل بازی</button></div></div>
+</section>
+</main>
+
+<nav id="nav">
+  <button class="on" data-t="home"><i>🏰</i>خانه</button>
+  <button data-t="pl"><i>👥</i>بازیکنان</button>
+  <button data-t="ho"><i>🏯</i>خاندان‌ها</button>
+  <button data-t="mil"><i>⚔️</i>ارتش</button>
+  <button data-t="req"><i>📥</i>درخواست‌ها<span class="dot" id="reqDot" style="display:none"></span></button>
+  <button data-t="chat"><i>💬</i>گپ‌ها</button>
+  <button data-t="tools"><i>🛠</i>ابزار</button>
+</nav>
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet"></div></div>
+
+<script>
+var TOKEN='',ME=null,HOUSES=[],PL_PAGE=1;
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function toast(t,bad){var e=$('toast');e.textContent=t;e.className='toast on'+(bad?' bad':'');clearTimeout(toast._t);toast._t=setTimeout(function(){e.className='toast'},2600)}
+async function api(path,method,body){
+  var r=await fetch(path,{method:method||'GET',headers:{'Authorization':'Bearer '+TOKEN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  var j={};try{j=await r.json()}catch(e){}
+  if(!r.ok||j.ok===false){var er=j.error||('http_'+r.status);var e2=new Error(ERR[er]||er);e2.code=er;throw e2}
+  return j}
+var ERR={unauthorized:'نشست منقضی شده؛ دوباره وارد شو',forbidden:'دسترسی نداری',protected_account:'این حساب محافظت‌شده است',telegram_id_exists:'این تلگرام‌آیدی برای کس دیگری است',invalid_castle_name:'نام قلعه معتبر نیست',castle_not_found:'قلعه پیدا نشد',cannot_ban_self:'نمی‌توانی خودت را مسدود کنی',already_in_house:'در یک خاندان است',profile_already_assigned:'این کرکتر قبلاً داده شده',admin_role_restricted:'نقش ادمین فقط برای سوپرادمین'};
+function go(t){document.querySelectorAll('.sec').forEach(function(s){s.classList.toggle('on',s.id==='s-'+t)});document.querySelectorAll('#nav button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});window.scrollTo(0,0);LOAD[t]&&LOAD[t]()}
+document.querySelectorAll('#nav button').forEach(function(b){b.onclick=function(){go(b.dataset.t)}});
+function openM(h){$('sheet').innerHTML=h;$('modal').classList.add('on')}
+function closeM(){$('modal').classList.remove('on')}
+
+async function login(){
+  var tg=window.Telegram&&Telegram.WebApp;
+  try{TOKEN=sessionStorage.getItem('dod_admin_token')||''}catch(e){}
+  if(TOKEN){try{var m=await api('/api/me');ME=m.player;if(ME&&ME.is_super_admin)return true}catch(e){}TOKEN=''}
+  if(tg&&tg.initData){
+    try{tg.ready();tg.expand()}catch(e){}
+    var r=await fetch('/api/auth/telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:tg.initData})});
+    var j=await r.json();
+    if(j.ok&&j.token){TOKEN=j.token;ME=j.player;try{sessionStorage.setItem('dod_admin_token',TOKEN)}catch(e){}return !!(ME&&ME.is_super_admin)}
+  }
+  return false}
+
+var LOAD={home:loadHome,pl:function(){loadPlayers(PL_PAGE)},ho:loadHouses,mil:loadMil,req:loadReq,chat:loadChat};
+
+async function loadHome(){
+  try{
+    var c=await api('/api/game-clock');c=c.clock||c;
+    $('clkIc').textContent=c.season_icon||'⏳';
+    $('clkT').textContent='سال '+(c.game_year||'؟')+' · '+(c.season_label||'');
+    $('clkS').innerHTML=c.is_running?'<span class="chip ok">ساعت بازی در حال اجراست</span>':'<span class="chip r">ساعت بازی متوقف است</span>';
+  }catch(e){$('clkT').textContent='ساعت در دسترس نیست'}
+  var res=await Promise.all([api('/api/admin/players?limit=1').catch(function(){return{}}),api('/api/admin/join-requests').catch(function(){return{}}),api('/api/admin/login-requests').catch(function(){return{}}),api('/api/admin/hero-requests').catch(function(){return{}}),api('/api/admin/military/campaigns').catch(function(){return{}})]);
+  var jr=(res[1].items||[]).length,lr=(res[2].requests||[]).length,hr=(res[3].requests||[]).filter(function(x){return x.status==='pending'}).length,
+      cp=(res[4].campaigns||[]).filter(function(x){return x.status==='dispatched'&&!x.winner}).length;
+  var s=[['👥','بازیکنان',res[0].total||0,0],['📥','ورود به خاندان',jr,jr],['🔑','ورود ناشناس',lr,lr],['🗡','خرید قهرمان',hr,hr],['⚔️','نبرد بی‌نتیجه',cp,cp]];
+  $('stats').innerHTML=s.map(function(x){return '<div class="stat'+(x[3]?' alert':'')+'"><span>'+x[0]+' '+x[1]+'</span><b>'+x[2]+'</b></div>'}).join('');
+  var tot=jr+lr+hr;var d=$('reqDot');d.style.display=tot?'block':'none';d.textContent=tot;
+}
+async function clock(a){try{await api('/api/admin/game-clock/'+a,'POST');toast(a==='start'?'ساعت بازی شروع شد':'ساعت متوقف شد');loadHome()}catch(e){toast(e.message,1)}}
+
+async function ensureHouses(){if(!HOUSES.length){try{var j=await api('/api/admin/houses');HOUSES=j.houses||[]}catch(e){}}return HOUSES}
+async function loadPlayers(p){
+  PL_PAGE=p;await ensureHouses();
+  try{var j=await api('/api/admin/players?limit=15&page='+p+'&search='+encodeURIComponent($('plQ').value||''));
+    $('plList').innerHTML=(j.players||[]).map(function(x){
+      return '<div class="card"><div class="row"><div class="sp"><div class="name">'+esc(x.username)+(x.is_super_admin?' 👑':'')+'</div><div class="sub">#'+x.id+' · tg '+esc(x.telegram_id||'—')+'</div></div>'+
+      '<span class="chip '+(x.is_active?'ok':'r')+'">'+(x.is_active?'فعال':'مسدود')+'</span></div>'+
+      '<div class="row" style="margin-top:8px"><span class="chip g">'+esc(ROLE[x.role]||x.role)+'</span><span class="chip">'+esc(x.house_name||'بدون خاندان')+'</span><span class="chip">'+esc(x.castle_name||'بدون قلعه')+'</span><div class="sp"></div><button class="btn sm sec2" onclick="editPlayer('+x.id+')">✏️ مدیریت</button></div></div>'}).join('')||'<div class="empty">بازیکنی پیدا نشد</div>';
+    window._pl={};(j.players||[]).forEach(function(x){window._pl[x.id]=x});
+    var pg=j.pages||1,h='';if(pg>1){h='<button class="btn sm sec2" '+(p<=1?'disabled':'')+' onclick="loadPlayers('+(p-1)+')">قبلی</button><span class="sub" style="align-self:center">'+p+' / '+pg+'</span><button class="btn sm sec2" '+(p>=pg?'disabled':'')+' onclick="loadPlayers('+(p+1)+')">بعدی</button>'}
+    $('plPager').innerHTML=h;
+  }catch(e){toast(e.message,1)}}
+var ROLE={player:'بازیکن',house_leader:'بزرگ خاندان',treasurer:'خزانه‌دار',admin:'ادمین'};
+function editPlayer(id){var x=window._pl[id];if(!x)return;
+  openM('<h3>'+esc(x.username)+'</h3>'+
+  '<label>نقش</label><select id="eRole">'+Object.keys(ROLE).map(function(k){return '<option value="'+k+'"'+(k===x.role?' selected':'')+'>'+ROLE[k]+'</option>'}).join('')+'</select>'+
+  '<label>خاندان</label><select id="eHouse"><option value="">— بدون خاندان —</option>'+HOUSES.map(function(h){return '<option value="'+h.id+'"'+(h.id===x.house_id?' selected':'')+'>'+esc(h.name)+'</option>'}).join('')+'</select>'+
+  '<label>قلعه</label><input id="eCastle" value="'+esc(x.castle_name||'')+'" placeholder="مثلاً دراگون‌استون">'+
+  '<label>تلگرام‌آیدی</label><input id="eTg" inputmode="numeric" value="'+esc(x.telegram_id||'')+'">'+
+  '<div class="row" style="margin-top:14px"><button class="btn sp" onclick="savePlayer('+id+')">💾 ذخیره</button>'+
+  '<button class="btn '+(x.is_active?'red':'green')+' sp" onclick="toggleActive('+id+','+(!x.is_active)+')">'+(x.is_active?'⛔ مسدود':'✅ فعال‌سازی')+'</button></div>')}
+async function savePlayer(id){var x=window._pl[id],ch=0;
+  try{
+    var r=$('eRole').value;if(r!==x.role){await api('/api/admin/players/'+id+'/role','PUT',{role:r});ch++}
+    var h=$('eHouse').value;if(String(h||'')!==String(x.house_id||'')){await api('/api/admin/players/'+id+'/house','PUT',{house_id:h?parseInt(h):null});ch++}
+    var c=$('eCastle').value.trim();if(c!==(x.castle_name||'')){await api('/api/admin/players/'+id+'/castle','PUT',{castle_name:c||null});ch++}
+    var t=$('eTg').value.trim();if(t&&t!==String(x.telegram_id||'')){await api('/api/admin/players/'+id+'/telegram-id','PUT',{telegram_id:t});ch++}
+    toast(ch?'ذخیره شد':'تغییری نبود');closeM();loadPlayers(PL_PAGE)}catch(e){toast(e.message,1)}}
+async function toggleActive(id,a){try{await api('/api/admin/players/'+id+'/active','PUT',{is_active:a});toast('انجام شد');closeM();loadPlayers(PL_PAGE)}catch(e){toast(e.message,1)}}
+
+var RL={coins:'سکه',gold:'سکه',food:'غذا',wood:'چوب',lumber:'چوب',stone:'سنگ',iron:'آهن',peasants:'رعیت',warhorses:'اسب جنگی',horses:'اسب',fur:'پوست',wool:'پشم',wine:'شراب',spice:'ادویه',herbs:'گیاهان',salt:'نمک',blackIron:'آهن سیاه',black_iron:'آهن سیاه',silk:'ابریشم',glass:'شیشه',leather:'چرم',steel:'فولاد',ivory:'عاج',oil:'روغن',dye:'رنگ'};
+async function loadHouses(){
+  try{var j=await api('/api/admin/houses');HOUSES=j.houses||[];window._ho={};
+    $('hoList').innerHTML=HOUSES.map(function(h){window._ho[h.id]=h;var r=h.resources||{};var ks=Object.keys(r).filter(function(k){return r[k]}).slice(0,6);
+      return '<div class="card"><div class="row"><div class="sp"><div class="name">'+esc(h.name)+'</div><div class="sub">'+esc(h.castle||'')+'</div></div><button class="btn sm" onclick="editHouse('+h.id+')">💰 اقتصاد</button></div>'+
+      '<div class="res">'+ks.map(function(k){return '<div>'+esc(RL[k]||k)+'<b>'+Number(r[k]).toLocaleString('fa')+'</b></div>'}).join('')+'</div></div>'}).join('')||'<div class="empty">خاندانی نیست</div>';
+  }catch(e){toast(e.message,1)}}
+function editHouse(id){var h=window._ho[id],r=h.resources||{};
+  openM('<h3>اقتصاد '+esc(h.name)+'</h3><div class="res">'+Object.keys(r).map(function(k){return '<div>'+esc(RL[k]||k)+'<b>'+Number(r[k]).toLocaleString('fa')+'</b></div>'}).join('')+'</div>'+
+  '<label>کالا</label><select id="hK">'+Object.keys(r).map(function(k){return '<option value="'+esc(k)+'">'+esc(RL[k]||k)+'</option>'}).join('')+'</select>'+
+  '<label>مقدار (برای کم‌کردن منفی بنویس)</label><input id="hV" type="number" inputmode="numeric" placeholder="مثلاً 500 یا -200">'+
+  '<label>شیوه</label><select id="hM"><option value="delta">افزودن/کم‌کردن</option><option value="set">تعیین مقدار دقیق</option></select>'+
+  '<label>یادداشت</label><input id="hN" maxlength="200" placeholder="دلیل (در گزارش ثبت می‌شود)">'+
+  '<div class="row" style="margin-top:14px"><button class="btn sp" onclick="saveHouse('+id+')">💾 اعمال</button></div>')}
+async function saveHouse(id){var k=$('hK').value,v=parseInt($('hV').value);if(isNaN(v)){toast('مقدار را بنویس',1);return}
+  var b={note:$('hN').value||'ادمین'};b[$('hM').value==='set'?'resources':'delta']={[k]:v};
+  try{await api('/api/admin/houses/'+id+'/economy','PUT',b);toast('اعمال شد');closeM();loadHouses()}catch(e){toast(e.message,1)}}
+
+var WIN={attacker:'مهاجم',defender:'مدافع',draw:'مساوی'};
+async function loadMil(){
+  try{var j=await api('/api/admin/military/campaigns');window._cp={};
+    $('milList').innerHTML=(j.campaigns||[]).map(function(c){window._cp[c.id]=c;
+      return '<div class="card"><div class="row"><div class="sp"><div class="name">'+esc(c.sender_house_name||c.sender_name)+' ← '+esc(c.target)+'</div><div class="sub">فرمانده: '+esc(c.commander_name)+' · '+Number(c.troop_count||0).toLocaleString('fa')+' سرباز · '+esc(c.mission||'')+'</div></div>'+
+      '<span class="chip '+(c.winner?'ok':'g')+'">'+(c.winner?('نتیجه: '+WIN[c.winner]):esc(c.status))+'</span></div>'+
+      (c.status==='dispatched'||c.status==='completed'?'<div class="row" style="margin-top:8px"><button class="btn sm" onclick="resultM('+c.id+')">'+(c.winner?'✏️ ویرایش نتیجه':'🏁 ثبت نتیجه')+'</button></div>':'')+'</div>'}).join('')||'<div class="empty">لشکرکشی‌ای نیست</div>';
+  }catch(e){toast(e.message,1)}
+  try{var a=await api('/api/admin/army-audit?limit=15');$('audit').innerHTML='<div class="card"><div class="sub">حالت: '+esc(a.mode)+'</div>'+(a.items||[]).map(function(x){return '<div class="letter"><b>'+esc(x.house)+'</b> <span class="chip '+(x.enforced?'r':'g')+'">'+(x.enforced?'اعمال‌شده':'هشدار')+'</span><div class="sub">'+esc((x.issues||[]).map(function(i){return typeof i==='string'?i:JSON.stringify(i)}).join(' ، '))+'</div></div>'}).join('')+'</div>'}catch(e){$('audit').innerHTML=''}}
+function resultM(id){var c=window._cp[id];
+  openM('<h3>نتیجهٔ نبرد</h3><div class="sub">'+esc(c.sender_house_name||c.sender_name)+' ← '+esc(c.target)+'</div>'+
+  '<label>برنده</label><select id="rW">'+Object.keys(WIN).map(function(k){return '<option value="'+k+'"'+(c.winner===k?' selected':'')+'>'+WIN[k]+'</option>'}).join('')+'</select>'+
+  '<label>تلفات مهاجم</label><input id="rA" type="number" value="'+(c.attacker_losses||0)+'">'+
+  '<label>تلفات مدافع</label><input id="rD" type="number" value="'+(c.defender_losses||0)+'">'+
+  '<label>شرح نبرد</label><textarea id="rN" rows="3" maxlength="1000">'+esc(c.result_note||'')+'</textarea>'+
+  '<div class="row" style="margin-top:14px"><button class="btn sp" onclick="saveResult('+id+')">🏁 ثبت</button></div>')}
+async function saveResult(id){try{await api('/api/admin/military/campaigns/'+id+'/result','POST',{winner:$('rW').value,attacker_losses:parseInt($('rA').value||0),defender_losses:parseInt($('rD').value||0),note:$('rN').value});toast('نتیجه ثبت شد');closeM();loadMil()}catch(e){toast(e.message,1)}}
+
+async function loadReq(){
+  try{var j=await api('/api/admin/join-requests');window._jr={};HOUSES=HOUSES.length?HOUSES:(j.houses||[]);
+    $('joinList').innerHTML=(j.items||[]).map(function(x){window._jr[x.id]=x;
+      return '<div class="card"><div class="name">'+esc(x.username)+' ← '+esc(x.character_name)+'</div><div class="sub">خاندان: '+esc(x.house)+(x.taken?' · <span style="color:#ff9a9e">کرکتر گرفته شده</span>':'')+(x.competitors>1?' · '+x.competitors+' متقاضی':'')+'</div>'+
+      '<div class="row" style="margin-top:8px"><button class="btn green sm" onclick="joinOk('+x.id+')">✅ تأیید</button><button class="btn red sm" onclick="joinNo('+x.id+')">❌ رد</button></div></div>'}).join('')||'<div class="empty">درخواستی نیست ✨</div>';
+  }catch(e){toast(e.message,1)}
+  try{var l=await api('/api/admin/login-requests');window._lr=l.requests||[];
+    $('loginList').innerHTML=window._lr.map(function(x,i){return '<div class="card"><div class="name">'+esc((x.first_name||'')+' '+(x.last_name||''))+' @'+esc(x.telegram_username||'—')+'</div><div class="sub">tg '+x.telegram_id+' · '+x.attempt_count+' بار تلاش</div><div class="row" style="margin-top:8px"><button class="btn sm" onclick="linkLogin('+i+')">🔗 اتصال به بازیکن</button></div></div>'}).join('')||'<div class="empty">ورود ناشناسی نیست</div>'}catch(e){}
+  try{var h=await api('/api/admin/hero-requests');
+    $('heroList').innerHTML=(h.requests||[]).filter(function(x){return x.status==='pending'}).map(function(x){return '<div class="card"><div class="name">'+esc(x.hero_name||x.hero_key)+'</div><div class="sub">'+esc(x.house_name)+' · '+esc(x.username)+' · '+Number(x.price_toman||0).toLocaleString('fa')+' تومان</div><div class="row" style="margin-top:8px"><button class="btn green sm" onclick="heroDo('+x.id+',\'approve\')">✅</button><button class="btn red sm" onclick="heroDo('+x.id+',\'reject\')">❌</button></div></div>'}).join('')||'<div class="empty">درخواستی نیست</div>'}catch(e){}
+}
+async function joinOk(id){var x=window._jr[id];
+  try{var body={};if(!x.house_id&&HOUSES.length){}await api('/api/admin/join-requests/'+id+'/approve','POST',body);toast('تأیید شد');loadReq();loadHome()}
+  catch(e){if(e.code==='house_required'){var hs=HOUSES;openM('<h3>انتخاب خاندان</h3><select id="jh">'+hs.map(function(h){return '<option value="'+h.id+'">'+esc(h.name)+'</option>'}).join('')+'</select><div class="row" style="margin-top:12px"><button class="btn sp" onclick="joinOk2('+id+')">تأیید</button></div>')}else toast(e.message,1)}}
+async function joinOk2(id){try{await api('/api/admin/join-requests/'+id+'/approve','POST',{house_id:parseInt($('jh').value)});closeM();toast('تأیید شد');loadReq()}catch(e){toast(e.message,1)}}
+async function joinNo(id){if(!confirm('رد شود؟'))return;try{await api('/api/admin/join-requests/'+id+'/reject','POST',{});toast('رد شد');loadReq()}catch(e){toast(e.message,1)}}
+function linkLogin(i){var x=window._lr[i];openM('<h3>اتصال تلگرام '+x.telegram_id+'</h3><label>شناسهٔ بازیکن (از تب بازیکنان)</label><input id="lp" type="number" inputmode="numeric"><div class="row" style="margin-top:12px"><button class="btn sp" onclick="linkDo('+x.telegram_id+')">🔗 اتصال</button></div>')}
+async function linkDo(tg){try{await api('/api/admin/login-requests/'+tg+'/assign','POST',{player_id:parseInt($('lp').value)});toast('متصل شد');closeM();loadReq()}catch(e){toast(e.message,1)}}
+async function heroDo(id,a){try{await api('/api/admin/hero-requests/'+id+'/'+a,'POST',{});toast('انجام شد');loadReq()}catch(e){toast(e.message,1)}}
+
+async function loadChat(){
+  try{var j=await api('/api/admin/chats');
+    $('chatList').innerHTML=(j.groups||[]).map(function(g){return '<div class="card"><div class="row"><div class="sp"><div class="name">'+esc(g.title)+'</div><div class="sub">'+esc(g.kind)+' · شایسته: '+g.eligible+(g.bound?' · عضو: '+g.joined+' · منتظر: '+g.invited+' · رفته: '+g.left:'')+'</div></div><span class="chip '+(g.bound?'ok':'r')+'">'+(g.bound?'بسته':'/bind نشده')+'</span></div></div>'}).join('')||'<div class="empty">گروهی نیست</div>'}catch(e){$('chatList').innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+  try{var m=await api('/api/admin/mail?limit=15');$('mailList').innerHTML=(m.letters||[]).map(function(l){return '<div class="letter"><b>'+esc(l.subject||'')+'</b><div class="sub">'+esc(l.sender_username||l.sender||'')+' ← '+esc(l.recipient_username||l.recipient||'')+'</div></div>'}).join('')||'<div class="empty">—</div>'}catch(e){}
+  try{var r=await api('/api/admin/rumors');$('rumList').innerHTML=(r.rumors||[]).slice(0,15).map(function(x){return '<div class="letter">'+esc(x.content)+'<div class="sub">'+esc(x.author_username)+'</div></div>'}).join('')||'<div class="empty">—</div>'}catch(e){}}
+async function sendNews(){var t=$('newsT').value.trim();if(!t)return;try{await api('/api/admin/news','POST',{text:t});$('newsT').value='';toast('خبر منتشر شد')}catch(e){toast(e.message,1)}}
+async function reconcile(){try{await api('/api/admin/chats/reconcile','POST',{});toast('بررسی شروع شد');setTimeout(loadChat,2500)}catch(e){toast(e.message,1)}}
+
+function danger(w){var word='RESET';openM('<h3>⚠️ تأیید نهایی</h3><div class="sub">این کار برگشت‌ناپذیر است. برای ادامه بنویس: <b>'+word+'</b></div><input id="dz" style="margin-top:10px"><div class="row" style="margin-top:12px"><button class="btn red sp" onclick="dangerDo(\''+w+'\')">انجام بده</button></div>')}
+async function dangerDo(w){if($('dz').value.trim()!=='RESET'){toast('کلمه درست نیست',1);return}
+  try{await api('/api/admin/'+(w==='economy'?'economy':'game-state')+'/reset','POST',{});toast('انجام شد');closeM();loadHome()}catch(e){toast(e.message,1)}}
+function loadAll(){var a=document.querySelector('.sec.on');var t=a.id.slice(2);(LOAD[t]||loadHome)()}
+
+(async function(){
+  var ok=await login();
+  if(!ok){var g=$('gate');g.style.display='block';g.innerHTML='<div style="font-size:44px">🔒</div><div class="name" style="margin-top:8px">این پنل فقط برای فرمانروا (سوپرادمین) است</div><div class="sub" style="margin-top:6px">آن را از دکمهٔ منوی ربات در تلگرام باز کن.</div>';document.querySelectorAll('.sec,nav').forEach(function(e){e.style.display='none'});$('who').textContent='دسترسی ندارید';return}
+  $('who').textContent=ME.username+' · سوپرادمین';
+  loadHome();ensureHouses();
+})();
+</script>
+</body>
+</html>

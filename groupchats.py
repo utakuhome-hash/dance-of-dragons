@@ -550,12 +550,16 @@ def build_router():
     _g2.register(r)
     return r
 
-def setup(dp, bot, pool_getter, canon, region):
-    S.update(bot=bot, pool_getter=pool_getter, canon=canon, region=region, kick=asyncio.Event())
+def setup(dp, bot, pool_getter, canon, region, base_url=None):
+    S.update(bot=bot, pool_getter=pool_getter, canon=canon, region=region, kick=asyncio.Event(), base_url=base_url)
     dp.include_router(build_router())
 
 async def on_app_startup(app):
     app['chat_task'] = asyncio.create_task(loop_task())
+    try:
+        import groupchats2 as _g2
+        app['chat_task2'] = asyncio.create_task(_g2.set_admin_menus())
+    except Exception: pass
 
 async def on_app_cleanup(app):
     t = app.get('chat_task')

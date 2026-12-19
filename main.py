@@ -4141,6 +4141,11 @@ async def rumor_create_handler(request):
                 VALUES ($1, $2)
                 RETURNING id, content, created_at
             """, player["id"], content)
+    try:
+        import groupchats2 as _g2  # DODCHATS
+        _g2.fire_rumor(content)
+    except Exception:
+        pass
     return web.json_response({
         "ok": True,
         "rumor": {
@@ -8288,12 +8293,17 @@ def create_app():
     app.router.add_get("/api/mail/unread-count", mail_unread_count_handler)
     app.router.add_post("/api/mail", mail_send_handler)
     app.router.add_post("/api/mail/{letter_id}/read", mail_read_handler)
+    try:
+        import adminpanel as _ap  # DODCHATS
+        _ap.add_routes(app, require_super_admin, BASE_DIR)
+    except Exception:
+        logging.exception("adminpanel routes failed")
     app.router.add_get("/{tail:.*}", webapp_fallback_handler)
 
     # DODCHATS
     try:
         import groupchats as _gc
-        _gc.setup(dp, bot, lambda: app.get("db"), canonical_travel_castle, _house_special_region)
+        _gc.setup(dp, bot, lambda: app.get("db"), canonical_travel_castle, _house_special_region, WEBHOOK_BASE_URL)
         app.on_startup.append(_gc.on_app_startup)
         app.on_cleanup.append(_gc.on_app_cleanup)
         globals()["_GC"] = _gc
