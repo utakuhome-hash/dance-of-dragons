@@ -455,3 +455,6 @@ def register(r):
 
     import oaths as _oa  # DODV12
     _oa.register(r)
+
+    import randyll as _rd  # DODV13
+    _rd.register(r)

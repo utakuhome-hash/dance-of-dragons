@@ -175,8 +175,14 @@ def cooldown_ok(key, seconds=25):
 def reply_for(character_name, text, rnd=random):
     """Return the knight's reply for this character and this message (None-character -> stranger)."""
     if not character_name:
-        return rnd.choice(UNKNOWN)
-    p = profile_for(character_name)
+        p = dict(hon='مهمان', name='گرامی', l1='', l2='', motto='شرف بالاتر از همه')  # DODV13
+    else:
+        p = profile_for(character_name)
+    try:
+        import randyll as _rd
+        _x = _rd.match(text)
+        if _x: return rnd.choice(_x)
+    except Exception: pass
     cat = category(text)
     pool = {'greet': GREET, 'thanks': THANKS, 'bye': BYE, 'war': WAR, 'help': HELP}.get(cat, GENERIC)
     return rnd.choice(pool).format(**p)
