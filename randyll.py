@@ -36,7 +36,7 @@ def register(r):
     async def randyll(m: Message):
         if charvoice.cooldown_ok((m.chat.id, 'randyll'), 20): await m.reply(SAGA)
 
-    @r.message(Command('khajeh'))
+    @r.message(Command('khajeh_old'))
     async def khajeh(m: Message):
         tgt = m.reply_to_message.from_user if (m.reply_to_message and m.reply_to_message.from_user) else None
         if not tgt or tgt.is_bot: return await m.reply('روی پیامِ کسی ریپلای بزن و /khajeh بفرست. 😄')

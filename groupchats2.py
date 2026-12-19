@@ -215,9 +215,9 @@ async def _moderate_inner(handler, m, data):
         except Exception: return None
 
 # ---------- DODV16: Persian aliases ----------
-ALIAS_REPLY = {'دوئل': 'duel', 'محاکمه': 'trial', 'دادگاه': 'trial', 'شوخی': 'roast', 'لقب': 'knight', 'کلاغ': 'raven', 'خواجه': 'khajeh'}
+ALIAS_REPLY = {'دوئل': 'duel', 'محاکمه': 'trial', 'دادگاه': 'trial', 'شوخی': 'roast', 'لقب': 'title', 'کلاغ': 'raven'}
 ALIAS_PLAIN = {'سوگندها': 'oaths', 'سوگند': 'oath', 'تاس': 'roll', 'سکه': 'coin', 'شایعه': 'gossip', 'فال': 'fortune', 'نوشیدن': 'toast', 'خاندان': 'house',
-               'دستورات': 'commands', 'اخبار': 'news', 'وضعیت': 'status', 'پنل': 'panel', 'رندیل': 'randyll', 'افسانه': 'randyll', 'بازی': 'play'}
+               'دستورات': 'commands', 'اخبار': 'news', 'وضعیت': 'status', 'پنل': 'panel', 'رندیل': 'randyll', 'افسانه': 'randyll', 'بازی': 'play', 'کرکتر': 'character'}
 ALIAS_PHRASE = {'من کیم': 'who', 'من کی ام': 'who', 'من کی‌ام': 'who'}
 
 def alias_cmd(text, has_reply):
@@ -492,3 +492,6 @@ def register(r):
 
     import randyll as _rd  # DODV13
     _rd.register(r)
+
+    import westeros as _we  # DODV17
+    _we.register(r)
