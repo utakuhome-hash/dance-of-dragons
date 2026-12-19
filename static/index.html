@@ -1691,4 +1691,32 @@ function tick(){
 }
 setInterval(tick,1500);
 })();</script>
-<!--nav-size-end--></body></html>
+<!--nav-size-end--><script id="dodmusic">(function(){
+  if (window.__dodMusic) return; window.__dodMusic = 1;
+  var audio = new Audio(); audio.loop = true; audio.volume = 0.45; audio.preload = 'auto';
+  var want = true, ready = false, btn = null;
+  try { want = localStorage.getItem('dod_music_on') !== '0'; } catch (e) {}
+  function paint(){ if (btn) btn.textContent = (want && !audio.paused) ? '🔊' : (want ? '🎵' : '🔇'); }
+  function tryPlay(){ if (!ready || !want) return; var p = audio.play(); if (p && p.catch) p.catch(function(){}); setTimeout(paint, 200); }
+  function makeBtn(){
+    if (btn || !document.body) return;
+    btn = document.createElement('button'); btn.type = 'button'; btn.setAttribute('aria-label', 'موزیک');
+    btn.style.cssText = 'position:fixed;left:10px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:99990;width:40px;height:40px;border-radius:50%;border:1px solid #b88a3e;background:rgba(14,9,8,.82);color:#f3cf86;font-size:19px;line-height:1;box-shadow:0 4px 14px #000a;cursor:pointer;padding:0';
+    btn.onclick = function(ev){ ev.stopPropagation(); want = !(want && !audio.paused); try { localStorage.setItem('dod_music_on', want ? '1' : '0'); } catch (e) {} if (want) tryPlay(); else audio.pause(); paint(); };
+    document.body.appendChild(btn); paint();
+  }
+  ['touchstart', 'pointerdown', 'click', 'keydown'].forEach(function(n){ document.addEventListener(n, function(){ if (want && audio.paused) tryPlay(); }, {passive: true, capture: true}); });
+  document.addEventListener('visibilitychange', function(){ if (document.hidden) audio.pause(); else tryPlay(); });
+  var loaded = '';
+  function load(){
+    var tk = ''; try { tk = sessionStorage.getItem('dod_session_token') || ''; } catch (e) {}
+    if (!tk || loaded === tk) return; loaded = tk;
+    fetch('/api/music/me', {headers: {Authorization: 'Bearer ' + tk}}).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if (!j || !j.url) { loaded = ''; return; }
+      if (audio.getAttribute('data-u') !== j.url) { audio.setAttribute('data-u', j.url); audio.src = j.url; }
+      ready = true; makeBtn(); tryPlay();
+    }).catch(function(){ loaded = ''; });
+  }
+  setInterval(function(){ if (ready) makeBtn(); load(); }, 1500); load();
+})();
+</script></body></html>

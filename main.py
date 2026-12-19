@@ -8318,6 +8318,11 @@ def create_app():
         _ap.add_routes(app, require_super_admin, BASE_DIR)
     except Exception:
         logging.exception("adminpanel routes failed")
+    try:  # DODMUSIC
+        import music as _mu
+        _mu.add_routes(app, get_authenticated_player, BASE_DIR)
+    except Exception:
+        logging.exception("music routes failed")
     app.router.add_get("/{tail:.*}", webapp_fallback_handler)
 
     # DODCHATS
