@@ -31,7 +31,7 @@ async def ensure():
 
 async def display(c, tg, fallback):
     r = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", tg)
-    if not r: return None
+    if not r: return (fallback or 'مهمان')  # DODV11
     ch = await g.char_name(c, r['id'], r['username'])
     if ch:
         p = charvoice.profile_for(ch); return '%s %s' % (p['hon'], p['name'])

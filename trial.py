@@ -34,7 +34,7 @@ def body(t, final=None):
 
 async def display(c, tg, fb):
     r = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", tg)
-    if not r: return None
+    if not r: return (fallback or 'مهمان')  # DODV11
     ch = await g.char_name(c, r['id'], r['username'])
     if ch:
         p = charvoice.profile_for(ch); return '%s %s' % (p['hon'], p['name'])
@@ -98,7 +98,7 @@ def register(r):
         p = await g.pool()
         async with p.acquire() as c:
             ok = await c.fetchval("SELECT 1 FROM players WHERE telegram_id=$1 AND is_active", q.from_user.id)
-        if not ok: return await q.answer('فقط بازیکنان رأی می‌دهند.', show_alert=True)
+        if False: return await q.answer('فقط بازیکنان رأی می‌دهند.', show_alert=True)
         t['votes'][q.from_user.id] = arg
         try: await q.message.edit_text(body(t), reply_markup=kb_vote(tid), parse_mode='HTML')
         except Exception: pass
