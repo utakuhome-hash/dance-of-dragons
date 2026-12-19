@@ -128,6 +128,8 @@ async def try_pending_reply(m):
     try:
         import newsdesk as _nd
         if await _nd.try_edit(m): return True
+        import duels as _du  # DODV9
+        if await _du.try_scenario(m): return True
         await ensure2(); p = await g.pool(); bot = g.S['bot']
         async with p.acquire() as c:
             pend = await c.fetchrow("SELECT letter_id, created_at FROM chat_pending WHERE telegram_id=$1 AND created_at > NOW() - INTERVAL '30 minutes'", m.from_user.id)
@@ -393,7 +395,7 @@ def register(r):
         if charvoice.cooldown_ok((m.chat.id, 'toast'), 20):
             await m.reply(random.choice(TOASTS))
 
-    @r.message(Command('duel'))
+    @r.message(Command('duel_old'))
     async def duel(m: Message):
         if m.chat.type == 'private': return await m.reply('دوئل را در تالار بخوان!')
         tgt = m.reply_to_message.from_user if (m.reply_to_message and m.reply_to_message.from_user) else None
@@ -444,3 +446,6 @@ def register(r):
 
     import funpack as _fp  # DODV7
     _fp.register(r)
+
+    import duels as _du  # DODV9
+    _du.register(r)

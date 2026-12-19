@@ -1,0 +1,146 @@
+# -*- coding: utf-8 -*-
+"""Duels: /duel (reply) -> pick kind -> target accepts -> both send scenarios via bot -> admin judges -> result posted."""
+import asyncio, html, logging, random
+import charvoice
+import groupchats as g
+
+log = logging.getLogger("duels")
+KINDS = {'sword': '⚔️ شمشیر', 'bow': '🏹 تیراندازی', 'joust': '🐎 نیزه‌بازی', 'wit': '🗣 مناظره', 'wine': '🍷 شرب‌خوری', 'dice': '🎲 شانس'}
+_pend = {}   # telegram_id -> duel id (waiting for scenario text)
+_ready = {'ok': False}
+DDL = ["""CREATE TABLE IF NOT EXISTS chat_duels(id SERIAL PRIMARY KEY, chat_id BIGINT, a_tg BIGINT, b_tg BIGINT, a_name TEXT, b_name TEXT, kind TEXT,
+        status TEXT DEFAULT 'choosing', sc_a TEXT, sc_b TEXT, created_at TIMESTAMPTZ DEFAULT NOW())"""]
+WIN_LINES = ['🏆 %s از میدان سربلند بیرون آمد و %s سر خم کرد! (دوئل %s)', '🏆 تماشاگران هلهله کردند: %s پیروز شد! %s با شرافت شکست را پذیرفت. (دوئل %s)',
+             '🏆 کلاغ‌ها خبر را پراکندند: %s برنده‌ی دوئل %s شد؛ %s به خاک افتاد، اما شرف از دست نرفت.']
+
+def mention(tg, name): return '<a href="tg://user?id=%s">%s</a>' % (tg, html.escape(str(name)))
+
+def result_text(winner, loser, kind, draw=False):
+    k = KINDS.get(kind, kind)
+    if draw: return '⚖️ دوئل %s میان %s و %s با تساوی پایان یافت؛ هر دو سرافراز.' % (k, html.escape(winner), html.escape(loser))
+    t = random.choice(WIN_LINES)
+    if t.count('%s') == 3 and 'برنده‌ی دوئل' in t: return t % (html.escape(winner), k, html.escape(loser))
+    return t % (html.escape(winner), html.escape(loser), k)
+
+async def ensure():
+    if _ready['ok']: return
+    p = await g.pool()
+    async with p.acquire() as c:
+        for q in DDL: await c.execute(q)
+    _ready['ok'] = True
+
+async def display(c, tg, fallback):
+    r = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", tg)
+    if not r: return None
+    ch = await g.char_name(c, r['id'], r['username'])
+    if ch:
+        p = charvoice.profile_for(ch); return '%s %s' % (p['hon'], p['name'])
+    return fallback
+
+async def admins(c):
+    return [x['telegram_id'] for x in await c.fetch("SELECT telegram_id FROM players WHERE is_super_admin=TRUE AND is_active AND telegram_id IS NOT NULL")]
+
+async def try_scenario(m):
+    did = _pend.get(m.from_user.id)
+    if not did or not m.text: return False
+    txt = m.text.strip()
+    if txt in ('لغو', 'cancel'):
+        _pend.pop(m.from_user.id, None); await m.reply('ارسال سناریو لغو شد.'); return True
+    if len(txt) > 1500: await m.reply('سناریو حداکثر ۱۵۰۰ حرف است.'); return True
+    await ensure(); p = await g.pool(); bot = g.S['bot']
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+    async with p.acquire() as c:
+        d = await c.fetchrow("SELECT * FROM chat_duels WHERE id=$1", did)
+        if not d or d['status'] != 'accepted':
+            _pend.pop(m.from_user.id, None); await m.reply('این دوئل دیگر باز نیست.'); return True
+        col = 'sc_a' if m.from_user.id == d['a_tg'] else 'sc_b' if m.from_user.id == d['b_tg'] else None
+        if not col: return False
+        await c.execute("UPDATE chat_duels SET %s=$2 WHERE id=$1" % col, did, txt)
+        d = await c.fetchrow("SELECT * FROM chat_duels WHERE id=$1", did)
+        adm = await admins(c)
+    _pend.pop(m.from_user.id, None)
+    me = d['a_name'] if col == 'sc_a' else d['b_name']
+    await m.reply('📜 سناریویت به راوی رسید.')
+    for a in adm:
+        try: await bot.send_message(a, '📜 سناریوی دوئل #%s (%s)\nاز: %s\n\n%s' % (did, KINDS.get(d['kind'], d['kind']), me, txt))
+        except Exception as e: log.warning('sc to admin: %r', e)
+    if d['sc_a'] and d['sc_b']:
+        kb = InlineKeyboardBuilder()
+        kb.button(text='🏆 ' + d['a_name'], callback_data='gcd:w:%s:a' % did)
+        kb.button(text='🏆 ' + d['b_name'], callback_data='gcd:w:%s:b' % did)
+        kb.button(text='⚖️ مساوی', callback_data='gcd:w:%s:d' % did)
+        kb.adjust(1)
+        for a in adm:
+            try: await bot.send_message(a, '⚖️ هر دو سناریو رسید. نتیجهٔ دوئل #%s (%s) چیست؟\n%s ⚔️ %s' % (did, KINDS.get(d['kind'], d['kind']), d['a_name'], d['b_name']), reply_markup=kb.as_markup())
+            except Exception: pass
+    return True
+
+def register(r):
+    from aiogram import F
+    from aiogram.filters import Command
+    from aiogram.types import Message, CallbackQuery
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+    @r.message(Command('duel'))
+    async def duel(m: Message):
+        if m.chat.type == 'private': return await m.reply('دوئل را در تالار بخوان! روی پیامِ حریفت ریپلای بزن و /duel بفرست. ⚔️')
+        tgt = m.reply_to_message.from_user if (m.reply_to_message and m.reply_to_message.from_user) else None
+        if not tgt or tgt.is_bot or tgt.id == m.from_user.id: return await m.reply('روی پیامِ حریفت ریپلای بزن و /duel بفرست. ⚔️')
+        if not charvoice.cooldown_ok((m.chat.id, m.from_user.id, 'duel'), 20): return
+        await ensure(); p = await g.pool()
+        async with p.acquire() as c:
+            an = await display(c, m.from_user.id, m.from_user.first_name); bn = await display(c, tgt.id, tgt.first_name)
+            if not an or not bn: return await m.reply('هر دو طرف باید بازیکنِ ثبت‌شده باشند.')
+            did = await c.fetchval("INSERT INTO chat_duels(chat_id,a_tg,b_tg,a_name,b_name) VALUES($1,$2,$3,$4,$5) RETURNING id", m.chat.id, m.from_user.id, tgt.id, an, bn)
+        kb = InlineKeyboardBuilder()
+        for k, v in KINDS.items(): kb.button(text=v, callback_data='gcd:k:%s:%s' % (did, k))
+        kb.adjust(2)
+        await m.reply('⚔️ %s، حریف را به دوئل می‌خوانی؛ نوع دوئل را انتخاب کن:' % html.escape(an), reply_markup=kb.as_markup(), parse_mode='HTML')
+
+    @r.callback_query(F.data.startswith('gcd:'))
+    async def cb(q: CallbackQuery):
+        parts = q.data.split(':'); act, did = parts[1], int(parts[2])
+        await ensure(); p = await g.pool(); bot = g.S['bot']
+        async with p.acquire() as c:
+            d = await c.fetchrow("SELECT * FROM chat_duels WHERE id=$1", did)
+            if not d: return await q.answer('دوئل پیدا نشد.', show_alert=True)
+            if act == 'k':
+                if q.from_user.id != d['a_tg']: return await q.answer('فقط دوئل‌کننده می‌تواند انتخاب کند.', show_alert=True)
+                if d['status'] != 'choosing': return await q.answer('پیش‌تر انتخاب شده.', show_alert=True)
+                kind = parts[3]
+                if kind not in KINDS: return await q.answer()
+                await c.execute("UPDATE chat_duels SET kind=$2, status='pending' WHERE id=$1", did, kind)
+                kb = InlineKeyboardBuilder(); kb.button(text='✅ می‌پذیرم', callback_data='gcd:ok:%s' % did); kb.button(text='❌ رد می‌کنم', callback_data='gcd:no:%s' % did); kb.adjust(2)
+                await q.message.edit_text('⚔️ %s تو را به دوئل «%s» می‌خواند، %s!\nمی‌پذیری؟' % (html.escape(d['a_name']), KINDS[kind], mention(d['b_tg'], d['b_name'])), reply_markup=kb.as_markup(), parse_mode='HTML')
+                return await q.answer()
+            if act in ('ok', 'no'):
+                if q.from_user.id != d['b_tg']: return await q.answer('این دعوت برای تو نیست.', show_alert=True)
+                if d['status'] != 'pending': return await q.answer('پیش‌تر پاسخ داده شده.', show_alert=True)
+                if act == 'no':
+                    await c.execute("UPDATE chat_duels SET status='declined' WHERE id=$1", did)
+                    await q.message.edit_text('🛡 %s دوئل را نپذیرفت. گاهی صبر هم شجاعت است.' % html.escape(d['b_name']), parse_mode='HTML')
+                    return await q.answer()
+                await c.execute("UPDATE chat_duels SET status='accepted' WHERE id=$1", did)
+                kb = InlineKeyboardBuilder(); kb.button(text='📜 ارسال سناریو', callback_data='gcd:sc:%s' % did)
+                await q.message.edit_text('✅ دوئل «%s» پذیرفته شد: %s ⚔️ %s\nهر دو سناریوی خود را از طریق دکمهٔ زیر به ربات بسپارید؛ ربات آن را به راوی می‌رساند.' % (KINDS[d['kind']], html.escape(d['a_name']), html.escape(d['b_name'])), reply_markup=kb.as_markup(), parse_mode='HTML')
+                return await q.answer()
+            if act == 'sc':
+                if q.from_user.id not in (d['a_tg'], d['b_tg']): return await q.answer('این دوئل مال تو نیست.', show_alert=True)
+                if d['status'] != 'accepted': return await q.answer('دوئل بسته شده.', show_alert=True)
+                _pend[q.from_user.id] = did
+                try: await bot.send_message(q.from_user.id, '📜 سناریوی خودت را برای دوئل «%s» بنویس و بفرست (حداکثر ۱۵۰۰ حرف). برای انصراف بنویس: لغو' % KINDS[d['kind']])
+                except Exception: return await q.answer('اول ربات را در پیوی استارت کن.', show_alert=True)
+                return await q.answer('پیامت را در پیوی ربات بنویس.')
+            if act == 'w':
+                if not await g.is_admin(c, q.from_user.id): return await q.answer('فقط راوی.', show_alert=True)
+                row = await c.fetchrow("UPDATE chat_duels SET status='done' WHERE id=$1 AND status='accepted' RETURNING *", did)
+                if not row: return await q.answer('پیش‌تر نتیجه اعلام شده.', show_alert=True)
+                w = parts[3]
+                if w == 'a': txt = result_text(row['a_name'], row['b_name'], row['kind'])
+                elif w == 'b': txt = result_text(row['b_name'], row['a_name'], row['kind'])
+                else: txt = result_text(row['a_name'], row['b_name'], row['kind'], draw=True)
+                try: await bot.send_message(row['chat_id'], txt, parse_mode='HTML')
+                except Exception as e: log.warning('result post: %r', e)
+                try: await q.message.edit_text(q.message.text + '\n\n✅ اعلام شد.')
+                except Exception: pass
+                return await q.answer('اعلام شد')
