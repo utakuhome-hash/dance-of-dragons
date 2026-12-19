@@ -474,7 +474,7 @@ def build_router():
                 except Exception: pass
                 ch = await char_name(c, row['player_id'])
                 if row['group_key'] == 'westeros':
-                    try: await bot.send_message(jr.from_user.id, '🎭 به تالار وستروس خوش آمدی. اینجا همه ناشناس‌اند: پیام‌هایت با نامِ مستعار بازنشر می‌شود. نام کرکتر، خاندان و قلعه‌ات را فاش نکن و الفاظ نامناسب نگو؛ وگرنه پیام پاک و تذکر داده می‌شود.')
+                    try: await bot.send_message(jr.from_user.id, '🌍 به تالار وستروس خوش آمدی! این گپِ همگانی است؛ مؤدب بمان، الفاظ نامناسب پیام را پاک می‌کند و سه تخلف یعنی نیم‌ساعت سکوت.')
                     except Exception: pass
                     return
                 try:

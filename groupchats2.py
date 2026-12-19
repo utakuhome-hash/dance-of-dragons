@@ -202,41 +202,59 @@ async def moderate(handler, m, data):
                 await warn(bot, m.from_user.id, '🚫 پیامت به‌خاطر الفاظ نامناسب پاک شد. در تالار دربار مؤدب باش.')
                 await strike(bot, m.chat.id, m.from_user.id)
                 return None
-            if not is_ws:
-                return await handler(m, data)
-            # ---------- Westeros: anonymous ----------
-            ch = await g.char_name(c, me['id'], me['username']) if me else None
-            terms = identity_terms(ch, me['house_name'] if me else None, me['castle_name'] if me else None) if me else set()
-            reason = None
-            if getattr(m, 'forward_origin', None) or getattr(m, 'forward_date', None): reason = 'فوروارد کردن'
-            elif LINK_RE.search(text): reason = 'گذاشتن لینک یا آیدی'
-            elif text and leaks_identity(text, terms): reason = 'فاش‌کردن هویت شخصیتت (نام کرکتر، خاندان یا قلعه‌ات)'
-            elif not (m.text or m.photo or m.sticker or m.animation): reason = 'این نوع پیام'
-            if reason:
-                try: await m.delete()
-                except Exception: pass
-                await warn(bot, m.from_user.id, '🎭 در تالار وستروس همه ناشناس‌اند؛ پیامت به‌خاطر «%s» پاک شد.' % reason)
-                if reason.startswith('فاش'): await strike(bot, m.chat.id, m.from_user.id)
-                return None
-            salt = hashlib.sha256(str(bot.token).encode()).hexdigest()[:12]
-            alias = alias_for(me['id'] if me else m.from_user.id, salt)
-            reply_to = m.reply_to_message.message_id if m.reply_to_message else None
-            try:
-                if m.text:
-                    await bot.send_message(m.chat.id, '%s\n%s' % (alias, m.text), reply_to_message_id=reply_to)
-                elif m.photo or m.animation:
-                    await bot.copy_message(m.chat.id, m.chat.id, m.message_id, caption='%s\n%s' % (alias, m.caption or ''), reply_to_message_id=reply_to)
-                else:
-                    await bot.send_message(m.chat.id, alias, reply_to_message_id=reply_to)
-                    await bot.copy_message(m.chat.id, m.chat.id, m.message_id)
-                await m.delete()
-            except Exception as e:
-                log.warning('anon repost: %r', e)
-            return None
+            try: asyncio.create_task(maybe_fun(m, is_ws, me))
+            except Exception: pass
+            return await handler(m, data)
     except Exception as e:
         log.warning('moderate: %r', e)
         try: return await handler(m, data)
         except Exception: return None
+
+# ---------- fun ----------
+import random
+THEMES = [
+ (('آتش', 'اژدها', 'دراگون', 'dragon', 'دراکارس'), ['آسمان بوی گوگرد می‌دهد… یکی نام اژدها را برد؟ 🐉', 'اژدها را بیدار نکنید؛ صبحانه‌اش معمولاً یک قلعه است.', 'آتش و خون! اما اول بگویید کی صورت‌حساب سوختگی را می‌پردازد؟']),
+ (('زمستان', 'برف', 'شمال', 'سرما'), ['زمستان در راه است… و هنوز هیزم کم داریم. ❄️', 'شمال به یاد می‌آورد؛ و سرما هم.', 'نگهبان شب می‌گوید: پتو را فراموش نکنید.']),
+ (('شراب', 'مست', 'جام', 'آربور'), ['به سلامتیِ هر که هنوز سرِ پا ایستاده! 🍷', 'شراب آربور و دروغ‌های شیرین؛ هر دو سر می‌روند.', 'جام بالا! ولی قول بدهید پیمان‌های مستی را فردا انکار نکنید.']),
+ (('طلا', 'سکه', 'پول', 'وام', 'خزانه'), ['لنیسترها همیشه وامشان را می‌پردازند… فقط کسی نمی‌داند کی. 🪙', 'سکه‌ها آواز می‌خوانند؛ اما کیسه‌ها جواب نمی‌دهند.', 'خزانهٔ تاج خالی‌تر از قول‌های وعده‌دهندگان است.']),
+ (('خیانت', 'خائن', 'توطئه', 'زهر', 'جاسوس'), ['شنیدم دیوارهای قلعه گوش دارند… و این‌جا هم. 🕷️', 'پیک‌ها دروغ نمی‌گویند؛ فقط کم‌تر راست می‌گویند.', 'هر که زودتر «خیانت» گفت، احتمالاً خودش کیسهٔ زهر را دارد.']),
+ (('عشق', 'ازدواج', 'عروسی', 'همسر'), ['عشق و تاج کم‌تر در یک سر جا می‌گیرند. 💍', 'عروسی‌ها در وستروس معمولاً با سرخیِ شراب آغاز می‌شوند، گاهی هم با سرخیِ دیگر.', 'مبارک باشد! فقط درِ تالار را پشت سر مهمانان قفل نکنید.']),
+ (('جنگ', 'لشکر', 'نبرد', 'شمشیر', 'سپاه'), ['شیپورها که نواخته شود، شعر و سخن بس است. ⚔️', 'شمشیر را تیز کنید؛ زبان را هم نه.', 'پیروزی از آنِ کسی است که زودتر نان و آب به لشکرش برساند.']),
+ (('تاج', 'تخت', 'پادشاه', 'ملکه', 'شاه'), ['تخت آهنین زیبا نیست، فقط تیز است. 👑', 'تاج سنگین است؛ اما سرهای سنگین‌تری هم دیده‌ام.', 'زنده باد شاه! (تا فرمان بعدی.)']),
+ (('گرسنه', 'غذا', 'نان', 'ناهار', 'شام'), ['سفرهٔ لُردها پر است؛ سفرهٔ شوالیه‌ها نه. 🍞', 'کسی نان اضافه دارد؟ شوالیهٔ شما با شمشیر نمی‌تواند سیر شود.', 'از خوک بریان و نان گرم نمی‌گذرم.']),
+]
+QUIPS = ['کلاغ‌ها چیزهایی می‌گویند که شما نمی‌خواهید بشنوید. 🐦‍⬛', 'همیشه یکی هست که همه‌چیز را می‌شنود؛ و آن یکی من نیستم… شاید.', 'شوالیه‌تان این‌جاست. فقط اگر کسی اسبم را ندید خبر بدهد.',
+         'در وستروس، حرف زدن ارزان است؛ پشیمانی گران.', 'یادتان باشد: هر قولی که داده شود، دیر یا زود از شما بهایش را می‌ستانند.', 'تالار امروز پرحرارت است! مواظب باشید کسی شمشیر نکشد.',
+         'گوش دادم و فهمیدم. لازم است کسی را به دوئل بخوانیم؟ /duel', 'اگر آیندهٔ خودتان را می‌خواهید: /fortune']
+FORTUNES = ['ستاره‌ای بر آسمانِ تو می‌درخشد؛ پیش از آن‌که دیگران ببینندش، آن را بگیر.', 'مردی با نقاب سیاه نامه‌ای می‌آورد. بازش نکن… یا بکن.', 'زمستانِ بلندی در پیش است؛ هیزم و دوستان انبار کن.',
+            'دشمنِ تو در جامِ دوست نشسته؛ ولی جام شیرین است.', 'سه روز دیگر، از جایی که انتظار نداری قولی می‌رسد.', 'اژدها بر بامِ قلعه‌ات می‌نشیند؛ کلاهت را محکم نگه‌دار.',
+            'کسی نام تو را در تاریکی زمزمه می‌کند، با احترام یا با کینه؛ تفاوت در سکوت توست.', 'خون غلیظ‌تر از آب است، ولی طلا از هر دو غلیظ‌تر.']
+TOASTS = ['به سلامتی هر که مرد میدان است و هر که زن تدبیر! 🍷', 'جام بالا! به شرف، به دوستی، و به کمیِ دشمنان.', 'بنوشیم به یاد کسانی که نیستند و به امید کسانی که خواهند آمد.']
+_last_fun = {}
+
+def pick_fun(text, rnd=random):
+    t = banwords.squash(text)
+    for keys, lines in THEMES:
+        if any(banwords.squash(k) in t for k in keys):
+            return rnd.choice(lines), True
+    return rnd.choice(QUIPS), False
+
+async def maybe_fun(m, is_ws, me):
+    try:
+        text = m.text or ''
+        if not text or text.startswith('/') or len(text) < 3: return
+        line, themed = pick_fun(text)
+        if random.random() > (0.55 if themed else 0.05): return
+        if not charvoice.cooldown_ok((m.chat.id, 'fun'), 150): return
+        if me and not is_ws and random.random() < 0.4:
+            p = g.S['pool_getter']()
+            async with p.acquire() as c:
+                ch = await g.char_name(c, me['id'], me['username'])
+            if ch:
+                pr = charvoice.profile_for(ch); line = '%s %s، %s' % (pr['hon'], pr['name'], line)
+        await m.reply(line)
+    except Exception as e:
+        log.warning('fun: %r', e)
 
 # ---------- events ----------
 async def announce_ws(text):
@@ -298,6 +316,26 @@ def register(r):
                 key = (await bound_map(c)).get(u.chat.id)
                 if key:
                     await c.execute("UPDATE chat_members SET status='left' WHERE group_key=$1 AND telegram_id=$2 AND status='joined'", key, u.new_chat_member.user.id)
+
+    @r.message(Command('fortune'))
+    async def fortune(m: Message):
+        if charvoice.cooldown_ok((m.from_user.id, 'fortune'), 30):
+            await m.reply('🔮 ' + random.choice(FORTUNES))
+
+    @r.message(Command('toast'))
+    async def toast(m: Message):
+        if charvoice.cooldown_ok((m.chat.id, 'toast'), 20):
+            await m.reply(random.choice(TOASTS))
+
+    @r.message(Command('duel'))
+    async def duel(m: Message):
+        if m.chat.type == 'private': return await m.reply('دوئل را در تالار بخوان!')
+        tgt = m.reply_to_message.from_user if (m.reply_to_message and m.reply_to_message.from_user) else None
+        if not tgt or tgt.id == m.from_user.id: return await m.reply('روی پیامِ حریفت ریپلای بزن و /duel بفرست. ⚔️')
+        if not charvoice.cooldown_ok((m.chat.id, 'duel'), 20): return
+        a, b = m.from_user.first_name, tgt.first_name
+        w, l = random.sample([a, b], 2)
+        await m.reply('⚔️ %s و %s شمشیر کشیدند…\nپس از نبردی سخت، %s پیروز شد و %s به خاک افتاد!\n(فقط شوخی است؛ هیچ‌کس آسیب ندید 😄)' % (a, b, w, l))
 
     @r.message(Command('who'))
     async def who(m: Message):
