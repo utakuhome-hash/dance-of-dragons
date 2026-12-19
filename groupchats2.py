@@ -449,3 +449,6 @@ def register(r):
 
     import duels as _du  # DODV9
     _du.register(r)
+
+    import trial as _tr  # DODV10
+    _tr.register(r)

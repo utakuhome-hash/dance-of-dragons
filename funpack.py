@@ -55,7 +55,7 @@ def register(r):
         if not m.reply_to_message or not m.reply_to_message.from_user: return await m.reply('روی پیامِ کسی ریپلای کن و /roast بفرست. (شوخی نرم است!)')
         if cd(m, 'roast', 25): await m.reply('🔥 ' + random.choice(ROASTS).format(b=m.reply_to_message.from_user.first_name))
 
-    @r.message(Command('trial'))
+    @r.message(Command('trial_old'))
     async def trial(m: Message):
         who = m.reply_to_message.from_user.first_name if (m.reply_to_message and m.reply_to_message.from_user) else m.from_user.first_name
         if cd(m, 'trial', 20): await m.reply('⚖️ محاکمهٔ «%s»:\n%s' % (who, random.choice(TRIAL)))
