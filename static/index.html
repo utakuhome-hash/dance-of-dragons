@@ -1701,7 +1701,7 @@ setInterval(tick,1500);
   function makeBtn(){
     if (btn || !document.body) return;
     btn = document.createElement('button'); btn.type = 'button'; btn.setAttribute('aria-label', 'موزیک');
-    btn.style.cssText = 'position:fixed;left:10px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:99990;width:40px;height:40px;border-radius:50%;border:1px solid #b88a3e;background:rgba(14,9,8,.82);color:#f3cf86;font-size:19px;line-height:1;box-shadow:0 4px 14px #000a;cursor:pointer;padding:0';
+    btn.style.cssText = 'position:fixed;right:10px;bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:99990;width:40px;height:40px;border-radius:50%;border:1px solid #b88a3e;background:rgba(14,9,8,.82);color:#f3cf86;font-size:19px;line-height:1;box-shadow:0 4px 14px #000a;cursor:pointer;padding:0';
     btn.onclick = function(ev){ ev.stopPropagation(); want = !(want && !audio.paused); try { localStorage.setItem('dod_music_on', want ? '1' : '0'); } catch (e) {} if (want) tryPlay(); else audio.pause(); paint(); };
     document.body.appendChild(btn); paint();
   }
