@@ -217,7 +217,7 @@ async def _moderate_inner(handler, m, data):
 # ---------- DODV16: Persian aliases ----------
 ALIAS_REPLY = {'دوئل': 'duel', 'محاکمه': 'trial', 'دادگاه': 'trial', 'شوخی': 'roast', 'لقب': 'title', 'القاب': 'title', 'خواجه': 'title', 'کلاغ': 'raven'}
 ALIAS_PLAIN = {'سوگندها': 'oaths', 'سوگند': 'oath', 'تاس': 'roll', 'سکه': 'coin', 'شایعه': 'gossip', 'فال': 'fortune', 'نوشیدن': 'toast', 'خاندان': 'house',
-               'دستورات': 'commands', 'اخبار': 'news', 'وضعیت': 'status', 'پنل': 'panel', 'رندیل': 'randyll', 'افسانه': 'randyll', 'بازی': 'play', 'کرکتر': 'character'}
+               'دستورات': 'commands', 'اخبار': 'news', 'وضعیت': 'status', 'پنل': 'panel', 'رندیل': 'randyll', 'افسانه': 'randyll', 'بازی': 'play', 'کرکتر': 'character', 'جدول': 'leaderboard', 'امتیاز': 'points', 'امتیازها': 'total', 'مسابقه': 'games'}
 ALIAS_PHRASE = {'من کیم': 'who', 'من کی ام': 'who', 'من کی‌ام': 'who'}
 
 def alias_cmd(text, has_reply):
@@ -495,3 +495,6 @@ def register(r):
 
     import westeros as _we  # DODV17
     _we.register(r)
+
+    import wsgame as _wg  # DODV19
+    _wg.register(r)
