@@ -173,7 +173,7 @@ async def strike(bot, chat_id, user_id):
             await warn(bot, user_id, '🔇 به‌خاطر تکرار تخلف، ۳۰ دقیقه در این گپ ساکت شدی.')
         except Exception: pass
 
-async def moderate(handler, m, data):
+async def _moderate_inner(handler, m, data):
     """outer middleware for messages. returns None to stop the event."""
     try:
         if m.chat.type not in ('group', 'supergroup') or m.from_user is None:
@@ -213,6 +213,40 @@ async def moderate(handler, m, data):
         log.warning('moderate: %r', e)
         try: return await handler(m, data)
         except Exception: return None
+
+# ---------- DODV16: Persian aliases ----------
+ALIAS_REPLY = {'دوئل': 'duel', 'محاکمه': 'trial', 'دادگاه': 'trial', 'شوخی': 'roast', 'لقب': 'knight', 'کلاغ': 'raven', 'خواجه': 'khajeh'}
+ALIAS_PLAIN = {'سوگندها': 'oaths', 'سوگند': 'oath', 'تاس': 'roll', 'سکه': 'coin', 'شایعه': 'gossip', 'فال': 'fortune', 'نوشیدن': 'toast', 'خاندان': 'house',
+               'دستورات': 'commands', 'اخبار': 'news', 'وضعیت': 'status', 'پنل': 'panel', 'رندیل': 'randyll', 'افسانه': 'randyll', 'بازی': 'play'}
+ALIAS_PHRASE = {'من کیم': 'who', 'من کی ام': 'who', 'من کی‌ام': 'who'}
+
+def alias_cmd(text, has_reply):
+    """Return '/cmd [args]' for a Persian alias, else None."""
+    if not text or text.startswith('/') or len(text) > 400: return None
+    t = text.replace('\u200c', ' ').strip()
+    if t in ALIAS_PHRASE: return '/' + ALIAS_PHRASE[t]
+    parts = t.split(None, 1)
+    if not parts: return None
+    first = parts[0]; rest = parts[1] if len(parts) > 1 else ''
+    colon = first.endswith((':', '：'))
+    first = first.rstrip(':：،,!؟?')
+    if first == 'سوگند' and (rest and colon): return '/oath ' + rest
+    if rest: return None
+    if first in ALIAS_REPLY and has_reply: return '/' + ALIAS_REPLY[first]
+    if first in ALIAS_PLAIN and first not in ALIAS_REPLY: return '/' + ALIAS_PLAIN[first]
+    return None
+
+async def moderate(handler, m, data):
+    try:
+        if m.chat.type in ('group', 'supergroup') and m.text and not m.text.startswith('/'):
+            nt = alias_cmd(m.text, bool(m.reply_to_message))
+            if nt:
+                from aiogram.types import MessageEntity
+                cmd = nt.split(' ', 1)[0]
+                m = m.model_copy(update={'text': nt, 'entities': [MessageEntity(type='bot_command', offset=0, length=len(cmd))]})
+    except Exception as e:
+        log.warning('alias: %r', e)
+    return await _moderate_inner(handler, m, data)
 
 # ---------- fun ----------
 import random
