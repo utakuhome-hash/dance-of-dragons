@@ -2383,6 +2383,11 @@ async def military_campaign_create_handler(request):
             RETURNING id,status,target,mission,troop_count,commander_name
         """,player["id"],player.get("house_id"),commander_id,profile_id,commander_name,kind,
              target,target_by_commander,mission,count,status)
+    try:
+        import newsdesk as _nd  # DODNEWS
+        if row["status"]=="dispatched": _nd.fire_campaign(row["id"], "declared")
+    except Exception:
+        pass
     return web.json_response({"ok":True,"campaign":dict(row)})
 
 
@@ -2402,6 +2407,11 @@ async def military_campaign_respond_handler(request):
             RETURNING id,status,target,mission,troop_count
         """,decision,campaign_id,player["id"])
     if not row: return json_error("request_not_found_or_already_answered",404)
+    try:
+        import newsdesk as _nd  # DODNEWS
+        if row["status"]=="dispatched": _nd.fire_campaign(row["id"], "declared")
+    except Exception:
+        pass
     return web.json_response({"ok":True,"campaign":dict(row)})
 
 
@@ -2419,6 +2429,11 @@ async def military_campaign_destination_handler(request):
             RETURNING id,status,target,mission,troop_count
         """,target,campaign_id,player["id"])
     if not row: return json_error("campaign_not_waiting_for_destination",404)
+    try:
+        import newsdesk as _nd  # DODNEWS
+        if True: _nd.fire_campaign(row["id"], "declared")
+    except Exception:
+        pass
     return web.json_response({"ok":True,"campaign":dict(row)})
 
 
@@ -2733,6 +2748,11 @@ async def admin_military_campaign_result_handler(request):
                 SET status='completed', responded_at=COALESCE(responded_at,NOW())
                 WHERE id=$1
             """, campaign_id)
+    try:
+        import newsdesk as _nd  # DODNEWS
+        _nd.fire_campaign(campaign_id, "result")
+    except Exception:
+        pass
     return web.json_response({
         "ok": True, "campaign_id": campaign_id, "status": "completed",
         "winner": winner, "attacker_losses": attacker_losses,

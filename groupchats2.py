@@ -126,6 +126,8 @@ def fire_letter(letter_id, sender_pid, recipient_pid, subject, body, category, a
 async def try_pending_reply(m):
     """private chat: if this user pressed ✍️ پاسخ, turn the message into a letter."""
     try:
+        import newsdesk as _nd
+        if await _nd.try_edit(m): return True
         await ensure2(); p = await g.pool(); bot = g.S['bot']
         async with p.acquire() as c:
             pend = await c.fetchrow("SELECT letter_id, created_at FROM chat_pending WHERE telegram_id=$1 AND created_at > NOW() - INTERVAL '30 minutes'", m.from_user.id)
@@ -436,3 +438,6 @@ def register(r):
             rows = await c.fetch("""SELECT g.key, g.title, COUNT(*) FILTER (WHERE m.status='joined') j, COUNT(*) FILTER (WHERE m.status='invited') i,
                                            COUNT(*) FILTER (WHERE m.status='left') l FROM chat_groups g LEFT JOIN chat_members m ON m.group_key=g.key GROUP BY g.key, g.title ORDER BY g.key""")
         await m.answer('\n'.join('%s — عضو %s | منتظر %s | رفته %s' % (x['title'] or x['key'], x['j'], x['i'], x['l']) for x in rows) or 'گروهی بسته نشده.')
+
+    import newsdesk as _nd  # DODNEWS
+    _nd.register(r)
