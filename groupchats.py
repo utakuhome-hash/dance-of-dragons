@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Telegram group chats for houses & regions + the knight messenger. Hooked into main.py by royal_chats.py."""
 import asyncio, logging, time, re
-import charvoice
+import charvoice, banwords
 
 log = logging.getLogger("groupchats")
 REGION_FA = {
@@ -25,8 +25,13 @@ def compute_desired(players, guests):
     out = {}
     for h, ids in by_house.items():
         if len(ids) >= 2: out['house:%s' % h] = set(ids)
-    for r, ids in by_region.items():
-        if len(ids) >= 2: out['region:%s' % r] = set(ids)
+    in_house_chat = set()
+    for k, ids in out.items(): in_house_chat |= ids
+    for p in players:  # region chat only for those whose house has no chat of its own
+        if p.get('telegram_id') and p.get('region') and p['id'] not in in_house_chat:
+            by_region_free = by_region.setdefault('free:' + p['region'], set()); by_region_free.add(p['id'])
+    for k, ids in by_region.items():
+        if k.startswith('free:') and len(ids) >= 2: out['region:%s' % k[5:]] = set(ids)
     for p in players:
         if p.get('telegram_id') and p.get('castle'): out.setdefault('castle:%s' % p['castle'], set()).add(p['id'])
     tg = {p['id'] for p in players if p.get('telegram_id')}
@@ -84,6 +89,28 @@ def parse_bind_target(arg, houses, canon=None):
         if nz(name) and (nz(name) in a or a in nz(name)):
             return ('house', hid, name)
     return None
+
+def find_mentions(text, profiles, sender_pid=None):
+    """profiles: [{player_id, character_name}] -> list of player_ids mentioned in text."""
+    t = banwords.squash(text).replace(' ', '')
+    t_sp = ' ' + banwords.squash(text) + ' '
+    short_count = {}
+    info = []
+    for pr in profiles:
+        parts = [x.strip() for x in str(pr['character_name']).split('|')]
+        fa = next((x for x in parts if re.search('[\u0600-\u06FF]', x)), '')
+        en = next((x for x in parts if x and not re.search('[\u0600-\u06FF]', x)), '')
+        sh = charvoice.profile_for(pr['character_name'])['name'] if en else (fa.split(' ')[0] if fa else '')
+        full = [banwords.squash(x).replace(' ', '') for x in (fa, en) if x]
+        shs = [x for x in {banwords.squash(sh).replace(' ', ''), banwords.squash(en.split(' ')[0] if en else '').replace(' ', ''), banwords.squash(fa.split(' ')[0] if fa else '').replace(' ', '')} if len(x) >= 3]
+        info.append((pr['player_id'], full, shs))
+        for x in shs: short_count[x] = short_count.get(x, 0) + 1
+    hit = []
+    for pid, full, sh in info:
+        if pid == sender_pid or pid in hit: continue
+        if any(f and f in t for f in full) or any(short_count.get(x) == 1 and (' ' + x + ' ') in t_sp for x in sh):
+            hit.append(pid)
+    return hit
 
 # ---------------- db ----------------
 DDL = [
@@ -175,6 +202,25 @@ async def reconcile(force=False):
                 except Exception as e:
                     log.warning('remove failed %s %s: %r', key, pid, e)
                 await c.execute("UPDATE chat_members SET status='removed' WHERE group_key=$1 AND player_id=$2", key, pid)
+
+async def set_tag(chat_id, user_id, tag):
+    """member tag (<=16 chars, no emoji). needs bot admin right can_manage_tags; silently skipped otherwise."""
+    tag = re.sub('[^\\w\\u0600-\\u06FF \\u200c]', '', str(tag or ''))[:16].strip()
+    if not tag: return False
+    bot = S['bot']
+    try:
+        if hasattr(bot, 'set_chat_member_tag'):
+            return await bot.set_chat_member_tag(chat_id, user_id, tag)
+        from aiogram.methods import TelegramMethod
+        class SetChatMemberTag(TelegramMethod[bool]):
+            __returning__ = bool
+            __api_method__ = 'setChatMemberTag'
+            chat_id: int
+            user_id: int
+            tag: str
+        return await bot(SetChatMemberTag(chat_id=chat_id, user_id=user_id, tag=tag))
+    except Exception as e:
+        log.warning('set_tag failed: %r', e); return False
 
 async def loop_task():
     try:
@@ -299,25 +345,76 @@ def build_router():
         try: await S['bot'].send_message(m.chat.id, '📜 این کانال، کانال بیانیه‌ها شد.')
         except Exception: pass
 
+    @r.message(Command('badword'))
+    async def badword(m: Message):
+        p = await pool()
+        async with p.acquire() as c:
+            if not await is_admin(c, m.from_user.id): return
+            await c.execute("CREATE TABLE IF NOT EXISTS chat_badwords(word TEXT PRIMARY KEY)")
+            parts = (m.text or '').split(None, 2)
+            if len(parts) >= 3 and parts[1] in ('add', 'اضافه'):
+                await c.execute("INSERT INTO chat_badwords(word) VALUES($1) ON CONFLICT DO NOTHING", parts[2].strip()); S['bw'] = None
+                return await m.answer('اضافه شد.')
+            if len(parts) >= 3 and parts[1] in ('del', 'حذف'):
+                await c.execute("DELETE FROM chat_badwords WHERE word=$1", parts[2].strip()); S['bw'] = None
+                return await m.answer('حذف شد.')
+            rows = await c.fetch("SELECT word FROM chat_badwords")
+        await m.answer('کلمه‌های افزوده: ' + (' ، '.join(x['word'] for x in rows) or 'هیچ') + '\n/badword add کلمه\n/badword del کلمه')
+
     @r.message(Command('ba'))
     async def ba(m: Message):
         bot = S['bot']
         if m.from_user is None: return
         src = m.reply_to_message
         if not src:
-            return await m.reply('روی متنِ بیانیه ریپلای بزنید و /ba بفرستید.')
+            return await m.reply('روی بیانیه (متن یا عکس‌دار) ریپلای بزنید و /ba بفرستید.')
+        text = src.text or src.caption or ''
         p = await pool()
         async with p.acquire() as c:
-            ok = await c.fetchrow("SELECT 1 FROM players WHERE telegram_id=$1 AND is_active", m.from_user.id)
+            me = await c.fetchrow("SELECT id, username, castle_name FROM players WHERE telegram_id=$1 AND is_active", m.from_user.id)
             ch = await c.fetchrow("SELECT chat_id FROM chat_groups WHERE key='announce'")
-        if not ok: return
-        if not ch: return await m.reply('کانال بیانیه هنوز بسته نشده؛ داخل کانال /setchannel بفرستید (ربات باید ادمین کانال باشد).')
-        try:
-            await bot.copy_message(chat_id=ch['chat_id'], from_chat_id=m.chat.id, message_id=src.message_id)
+            if not me: return
+            if not ch: return await m.reply('کانال بیانیه هنوز بسته نشده؛ داخل کانال /setchannel بفرستید (ربات باید ادمین کانال باشد).')
+            try:
+                await c.execute("CREATE TABLE IF NOT EXISTS chat_badwords(word TEXT PRIMARY KEY)")
+                extra = [x['word'] for x in await c.fetch("SELECT word FROM chat_badwords")]
+            except Exception: extra = []
+            bad = banwords.find_bad(text, extra)
+            if bad:
+                return await m.reply('🚫 این بیانیه در شأن دربار نیست و در کانال گذاشته نشد. زبانتان را مهذب کنید و دوباره بفرستید.')
+            if not (text.strip() or src.photo or src.video or src.document or src.animation):
+                return await m.reply('پیامِ بی‌محتوا را نمی‌گذارم.')
+            try:
+                await bot.copy_message(chat_id=ch['chat_id'], from_chat_id=m.chat.id, message_id=src.message_id)
+            except Exception as e:
+                log.warning('ba: %r', e)
+                return await m.reply('نشد؛ مطمئن شوید ربات در کانال ادمین است و اجازهٔ ارسال پیام دارد.')
             await m.reply('📜 بیانیه عیناً در کانال گذاشته شد.')
-        except Exception as e:
-            log.warning('ba: %r', e)
-            await m.reply('نشد؛ مطمئن شوید ربات در کانال ادمین است و اجازهٔ ارسال پیام دارد.')
+            # who is named in it?
+            try:
+                profs = [dict(x) for x in await c.fetch("SELECT owner_player_id AS player_id, character_name FROM character_profiles WHERE owner_player_id IS NOT NULL")]
+                hit = find_mentions(text, profs, me['id'])
+                sender_ch = await char_name(c, me['id'], me['username'])
+                sp = charvoice.profile_for(sender_ch) if sender_ch else dict(hon='یکی از بزرگان', name='')
+                for pid in hit:
+                    t = await c.fetchrow("SELECT id, telegram_id, castle_name FROM players WHERE id=$1 AND telegram_id IS NOT NULL", pid)
+                    if not t: continue
+                    tch = await char_name(c, pid)
+                    tp = charvoice.profile_for(tch)
+                    excerpt = text.strip().replace('\n', ' ')[:180]
+                    msg = '📜 %s %s، %s %s بیانیه‌ای منتشر کرد و در آن از نام تو یاد شده است:\n«%s»' % (tp['hon'], tp['name'], sp['hon'], sp['name'], excerpt)
+                    cc = S['canon'](t['castle_name']) if t['castle_name'] else None
+                    g = await c.fetchrow("SELECT chat_id FROM chat_groups WHERE key=$1 AND chat_id IS NOT NULL", 'castle:%s' % cc) if cc else None
+                    sent = False
+                    if g:
+                        try:
+                            await bot.send_message(g['chat_id'], '<a href="tg://user?id=%s">%s</a>' % (t['telegram_id'], tp['name']) + '، ' + msg.split('، ', 1)[1], parse_mode='HTML'); sent = True
+                        except Exception: pass
+                    if not sent:
+                        try: await bot.send_message(t['telegram_id'], msg)
+                        except Exception: pass
+            except Exception as e:
+                log.warning('ba mentions: %r', e)
 
     @r.message(Command('groups'))
     async def groups(m: Message):
@@ -369,6 +466,13 @@ def build_router():
                 try: await bot.revoke_chat_invite_link(jr.chat.id, link)
                 except Exception: pass
                 ch = await char_name(c, row['player_id'])
+                try:
+                    fa = str(ch or '').split('|')[0].strip() or (jr.from_user.full_name or '')
+                    await asyncio.sleep(1.5)
+                    await set_tag(jr.chat.id, jr.from_user.id, fa)
+                    prof = charvoice.profile_for(ch) if ch else None
+                    if prof: await bot.send_message(jr.chat.id, '🏰 %s %s به تالار پیوست.' % (prof['hon'], prof['name']))
+                except Exception: pass
                 try: await bot.send_message(jr.from_user.id, charvoice.welcome_text(ch, row['title']))
                 except Exception: pass
             else:
