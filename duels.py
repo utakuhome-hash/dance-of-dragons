@@ -121,9 +121,15 @@ def register(r):
                     await q.message.edit_text('🛡 %s دوئل را نپذیرفت. گاهی صبر هم شجاعت است.' % html.escape(d['b_name']), parse_mode='HTML')
                     return await q.answer()
                 await c.execute("UPDATE chat_duels SET status='accepted' WHERE id=$1", did)
+                if d['kind'] == 'joust':  # DODV14
+                    await _alter(c)
+                    await q.message.edit_text(joust_text(d, {}), reply_markup=joust_kb(did), parse_mode='HTML')
+                    return await q.answer()
                 kb = InlineKeyboardBuilder(); kb.button(text='📜 ارسال سناریو', callback_data='gcd:sc:%s' % did)
                 await q.message.edit_text('✅ دوئل «%s» پذیرفته شد: %s ⚔️ %s\nهر دو سناریوی خود را از طریق دکمهٔ زیر به ربات بسپارید؛ ربات آن را به راوی می‌رساند.' % (KINDS[d['kind']], html.escape(d['a_name']), html.escape(d['b_name'])), reply_markup=kb.as_markup(), parse_mode='HTML')
                 return await q.answer()
+            if act == 'js':  # DODV14
+                return await joust_cb(q, c, d, did, parts)
             if act == 'sc':
                 if q.from_user.id not in (d['a_tg'], d['b_tg']): return await q.answer('این دوئل مال تو نیست.', show_alert=True)
                 if d['status'] != 'accepted': return await q.answer('دوئل بسته شده.', show_alert=True)
@@ -144,3 +150,76 @@ def register(r):
                 try: await q.message.edit_text(q.message.text + '\n\n✅ اعلام شد.')
                 except Exception: pass
                 return await q.answer('اعلام شد')
+
+
+# ---------- DODV14: joust ----------
+ZONES = {'head': ('سر', 3), 'chest': ('سینه', 2), 'flank': ('پهلو', 1)}
+_alt = {'ok': False}
+
+async def _alter(c):
+    if _alt['ok']: return
+    await c.execute("ALTER TABLE chat_duels ADD COLUMN IF NOT EXISTS choices TEXT DEFAULT '{}'")
+    _alt['ok'] = True
+
+def joust_kb(did):
+    from aiogram.utils.keyboard import InlineKeyboardBuilder
+    b = InlineKeyboardBuilder()
+    for k, (n, _) in ZONES.items(): b.button(text='🛡 سپر: ' + n, callback_data='gcd:js:%s:s:%s' % (did, k))
+    for k, (n, _) in ZONES.items(): b.button(text='🗡 نیزه: ' + n, callback_data='gcd:js:%s:l:%s' % (did, k))
+    b.adjust(3, 3)
+    return b.as_markup()
+
+def joust_text(d, ch):
+    def mark(tg): return '✅ آماده' if ch.get(str(tg), {}).get('s') and ch.get(str(tg), {}).get('l') else '⏳ در انتخاب'
+    return ('🐎 نیزه‌بازی: %s ⚔️ %s\n\nهر دو نفر پنهانی انتخاب کنید:\n🛡 سپر را کدام سمت بگیرید؟ (سر / سینه / پهلو)\n🗡 نیزه را به کجا هدف بگیرید؟\n'
+            '(هر دو انتخاب لازم است؛ حریف نمی‌بیند. ضربه به سر ۳، سینه ۲، پهلو ۱ امتیاز؛ اگر حریف همان‌جا سپر گرفته باشد ضربه گرفته می‌شود.)\n\n%s: %s\n%s: %s'
+            % (html.escape(d['a_name']), html.escape(d['b_name']), html.escape(d['a_name']), mark(d['a_tg']), html.escape(d['b_name']), mark(d['b_tg'])))
+
+def joust_resolve(d, ch):
+    a, b = ch[str(d['a_tg'])], ch[str(d['b_tg'])]
+    def hit(att, de): return 0 if att['l'] == de['s'] else ZONES[att['l']][1]
+    pa, pb = hit(a, b), hit(b, a)
+    return pa, pb
+
+def joust_story(d, ch, pa, pb):
+    a, b = ch[str(d['a_tg'])], ch[str(d['b_tg'])]
+    A, B = html.escape(d['a_name']), html.escape(d['b_name'])
+    def line(n, att, de, p, o):
+        if p == 0: return '🛡 سپرِ %s ضربهٔ نیزه به %s را گرفت.' % (o, ZONES[att['l']][0])
+        return '💥 نیزهٔ %s به %s %s نشست (%d امتیاز).' % (n, o, ZONES[att['l']][0], p)
+    s = '🐎 نیزه‌بازی %s ⚔️ %s\n\n' % (A, B)
+    s += '%s: سپر %s، نیزه به %s\n%s: سپر %s، نیزه به %s\n\n' % (A, ZONES[a['s']][0], ZONES[a['l']][0], B, ZONES[b['s']][0], ZONES[b['l']][0])
+    s += line(A, a, b, pa, B) + '\n' + line(B, b, a, pb, A) + '\n\n'
+    if pa > pb: s += '🏆 %s پیروزِ میدان شد و %s از اسب فرو افتاد!' % (A, B)
+    elif pb > pa: s += '🏆 %s پیروزِ میدان شد و %s از اسب فرو افتاد!' % (B, A)
+    else: s += '⚖️ نیزه‌ها در هم شکست؛ مساوی! هر دو سرافراز از میدان بیرون رفتند.'
+    return s
+
+async def joust_cb(q, c, d, did, parts):
+    import json
+    if d['kind'] != 'joust': return await q.answer()
+    if q.from_user.id not in (d['a_tg'], d['b_tg']): return await q.answer('فقط دو نیزه‌دار انتخاب می‌کنند.', show_alert=True)
+    if d['status'] != 'accepted': return await q.answer('نیزه‌بازی بسته شده.', show_alert=True)
+    what, zone = parts[3], parts[4]
+    if what not in ('s', 'l') or zone not in ZONES: return await q.answer()
+    await _alter(c)
+    done = None
+    async with c.transaction():
+        row = await c.fetchrow("SELECT * FROM chat_duels WHERE id=$1 FOR UPDATE", did)
+        if row['status'] != 'accepted': return await q.answer('نیزه‌بازی بسته شده.', show_alert=True)
+        ch = json.loads(row['choices'] or '{}')
+        ch.setdefault(str(q.from_user.id), {})[what] = zone
+        await c.execute("UPDATE chat_duels SET choices=$2 WHERE id=$1", did, json.dumps(ch))
+        ready = all(ch.get(str(t), {}).get('s') and ch.get(str(t), {}).get('l') for t in (row['a_tg'], row['b_tg']))
+        if ready:
+            await c.execute("UPDATE chat_duels SET status='done' WHERE id=$1", did)
+            done = (row, ch)
+    if done:
+        row, ch = done; pa, pb = joust_resolve(row, ch)
+        try: await q.message.edit_text(joust_story(row, ch, pa, pb), parse_mode='HTML')
+        except Exception as e: log.warning('joust edit: %r', e)
+        return await q.answer('نبرد آغاز شد!')
+    try: await q.message.edit_text(joust_text(row, ch), reply_markup=joust_kb(did), parse_mode='HTML')
+    except Exception: pass
+    mine = ch.get(str(q.from_user.id), {})
+    return await q.answer('انتخاب تو — سپر: %s | نیزه: %s' % (ZONES[mine['s']][0] if 's' in mine else '…', ZONES[mine['l']][0] if 'l' in mine else '…'))
