@@ -168,4 +168,4 @@ def register(r):
         p = await g.pool()
         async with p.acquire() as c:
             nm = await display(c, tgt.id, tgt.first_name)
-        await m.reply('👑 به فرمانِ دربارِ وستروس، %s لقبِ %s را گرفت!' % (html.escape(nm), random.choice(TITLES)), parse_mode='HTML')
+        await m.reply('👑 به فرمانِ دربارِ وستروس، %s لقبِ %s را گرفت!' % (html.escape(nm), __import__('titles').pick(m.chat.id)), parse_mode='HTML')
