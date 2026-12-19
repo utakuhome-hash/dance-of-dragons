@@ -1798,6 +1798,11 @@ async def marriage_proposal_respond_handler(request):
             await _dod_sync_twins(conn, proposal["bride_profile_id"], gn)
             await conn.execute("UPDATE marriage_proposals SET status='accepted',responded_at=NOW() WHERE id=$1", proposal_id)
             await conn.execute("UPDATE marriage_proposals SET status='cancelled',responded_at=NOW() WHERE status='pending' AND id<>$1 AND (groom_profile_id=ANY($2::bigint[]) OR bride_profile_id=ANY($2::bigint[]))", proposal_id, [proposal["groom_profile_id"], proposal["bride_profile_id"]])
+    try:
+        import groupchats2 as _g2  # DODCHATS
+        _g2.fire_marriage(gn, bn, int(proposal["groom_player_id"]), int(player["id"]))
+    except Exception:
+        pass
     return web.json_response({"ok": True, "status": "accepted", "marriage_id": int(marriage["id"])})
 
 
@@ -5554,6 +5559,11 @@ async def mail_send_handler(request):
                         row["id"], target_castle,
                     )
 
+    try:
+        import groupchats2 as _g2  # DODCHATS
+        _g2.fire_letter(int(row["id"]), int(player["id"]), int(recipient_id), subject, body, category, bool(is_anonymous), data.get("is_private", True) is not False)
+    except Exception:
+        pass
     letter = dict(row)
     if letter.get("created_at") is not None:
         letter["created_at"] = letter["created_at"].isoformat()

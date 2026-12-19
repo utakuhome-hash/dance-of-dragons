@@ -35,6 +35,7 @@ def compute_desired(players, guests):
     for p in players:
         if p.get('telegram_id') and p.get('castle'): out.setdefault('castle:%s' % p['castle'], set()).add(p['id'])
     tg = {p['id'] for p in players if p.get('telegram_id')}
+    if tg: out['westeros'] = set(tg)
     for g in guests:
         k = 'house:%s' % g['house_id']
         if k in out and g['player_id'] in tg: out[k].add(g['player_id'])
@@ -48,7 +49,7 @@ def plan_actions(desired, members, bound_keys):
     for key, pids in desired.items():
         if key not in bound_keys: continue
         for pid in pids:
-            if members.get((key, pid)) not in ('invited', 'joined'):
+            if members.get((key, pid)) not in ('invited', 'joined', 'left'):
                 inv.append((key, pid))
     for (key, pid), st in members.items():
         if st in ('invited', 'joined') and pid not in desired.get(key, set()):
@@ -74,6 +75,8 @@ def parse_bind_target(arg, houses, canon=None):
     """arg -> ('region',key,label) | ('house',id,name) | ('castle',canonical,canonical) | None"""
     a = nz(arg)
     if not a: return None
+    if a in ('westeros', 'وستروس', 'همگانی', 'عمومی'):
+        return ('westeros', 'all', 'وستروس')
     for k, names in REGION_ALIAS.items():
         if a in {nz(x) for x in names} or a == nz(REGION_FA[k]):
             return ('region', k, REGION_FA[k])
@@ -117,6 +120,7 @@ DDL = [
  """CREATE TABLE IF NOT EXISTS chat_groups(key TEXT PRIMARY KEY, kind TEXT, ref TEXT, title TEXT, chat_id BIGINT, bound_at TIMESTAMPTZ DEFAULT NOW())""",
  """CREATE TABLE IF NOT EXISTS chat_members(group_key TEXT, player_id INT, telegram_id BIGINT, invite_link TEXT, status TEXT, invited_at TIMESTAMPTZ DEFAULT NOW(), joined_at TIMESTAMPTZ, PRIMARY KEY(group_key, player_id))""",
  """CREATE TABLE IF NOT EXISTS chat_guests(player_id INT, house_id INT, character_name TEXT, home_castle TEXT, approved_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY(player_id, house_id))""",
+ "CREATE TABLE IF NOT EXISTS chat_badwords(word TEXT PRIMARY KEY)",
  """CREATE TABLE IF NOT EXISTS chat_travel_requests(id SERIAL PRIMARY KEY, player_id INT, character_name TEXT, home_castle TEXT, dest_castle TEXT, host_house_id INT, status TEXT DEFAULT 'pending', created_at TIMESTAMPTZ DEFAULT NOW())""",
 ]
 
@@ -291,11 +295,14 @@ def fire_travel(player, character_name, home_castle, destination):
 
 def fire_game_start():
     kick()
+    try:
+        import groupchats2 as _g2; _g2.fire_start_announce()
+    except Exception: pass
 
 # ---------------- handlers ----------------
 def HELP_BIND(houses):
     return ('این‌ها را می‌شناسم؛ بعد از /bind بنویسید:\n\n🗺 اقلیم‌ها:\n' + region_names_help() +
-            '\n\n🏰 قلعه (گپ مخصوص بازیکنِ آن قلعه): مثل «/bind دراگون‌استون» یا «/bind کینگزلندینگ» یا «/bind ایری»\n\n🏠 خاندان: ' +
+            '\n\n🏰 قلعه (گپ مخصوص بازیکنِ آن قلعه): مثل «/bind دراگون‌استون» یا «/bind کینگزلندینگ» یا «/bind ایری»\n\n🌍 گپ همگانی ناشناس: /bind وستروس\n\n🏠 خاندان: ' +
             ' ، '.join(n for _, n in houses))
 
 async def is_admin(c, tg):
@@ -320,7 +327,7 @@ def build_router():
             t = parse_bind_target(arg, houses, S['canon'])
             if not t: return await m.answer(HELP_BIND(houses))
             await ensure_tables()
-            key = '%s:%s' % (t[0], t[1])
+            key = 'westeros' if t[0] == 'westeros' else '%s:%s' % (t[0], t[1])
             await c.execute("""INSERT INTO chat_groups(key,kind,ref,title,chat_id,bound_at) VALUES($1,$2,$3,$4,$5,NOW())
                                ON CONFLICT(key) DO UPDATE SET chat_id=$5,title=$4,bound_at=NOW()""", key, t[0], str(t[1]), m.chat.title or t[2], m.chat.id)
         await m.answer('🏰 این گپ به «%s» گره خورد. با شروع بازی لینک‌ها فقط برای اعضای شایسته فرستاده می‌شود.' % t[2])
@@ -429,8 +436,8 @@ def build_router():
             bound = {x['key']: x for x in await c.fetch("SELECT * FROM chat_groups")}
         lines = []
         for k in sorted(desired):
-            kind, ref = k.split(':', 1)
-            nm = houses.get(ref, ref) if kind == 'house' else (REGION_FA.get(ref, ref) if kind == 'region' else ref)
+            kind, ref = (k.split(':', 1) + [''])[:2]
+            nm = 'وستروس' if kind == 'westeros' else houses.get(ref, ref) if kind == 'house' else (REGION_FA.get(ref, ref) if kind == 'region' else ref)
             lines.append('%s %s (%d نفر) — %s' % (('🏠' if kind == 'house' else ('🗺' if kind == 'region' else '🏰')), nm, len(desired[k]), '✅ بسته' if k in bound and bound[k]['chat_id'] else '⚠️ هنوز /bind نشده'))
         await m.answer('\n'.join(lines) or 'هنوز خاندان یا اقلیمی با دو بازیکن یا بیشتر نیست.')
 
@@ -440,7 +447,7 @@ def build_router():
         p = await pool()
         async with p.acquire() as c:
             if not await game_running(c): return await m.answer('بازی هنوز آغاز نشده؛ لینک‌ها با آغاز بازی می‌رسند.')
-            await c.execute("UPDATE chat_members SET status='removed' WHERE telegram_id=$1 AND status='invited'", m.from_user.id)
+            await c.execute("UPDATE chat_members SET status='removed' WHERE telegram_id=$1 AND status IN ('invited','left')", m.from_user.id)
         kick(); await reconcile()
         await m.answer('🕊 اگر گپی برای تو باز است، لینکش همین الان رسید.')
 
@@ -466,6 +473,10 @@ def build_router():
                 try: await bot.revoke_chat_invite_link(jr.chat.id, link)
                 except Exception: pass
                 ch = await char_name(c, row['player_id'])
+                if row['group_key'] == 'westeros':
+                    try: await bot.send_message(jr.from_user.id, '🎭 به تالار وستروس خوش آمدی. اینجا همه ناشناس‌اند: پیام‌هایت با نامِ مستعار بازنشر می‌شود. نام کرکتر، خاندان و قلعه‌ات را فاش نکن و الفاظ نامناسب نگو؛ وگرنه پیام پاک و تذکر داده می‌شود.')
+                    except Exception: pass
+                    return
                 try:
                     fa = str(ch or '').split('|')[0].strip() or (jr.from_user.full_name or '')
                     await asyncio.sleep(1.5)
@@ -524,6 +535,9 @@ def build_router():
                         or any(w in text for w in ('شوالیه', 'ربات'))
             if not addressed: return
             text = text.replace(uname, '')
+        if m.chat.type == 'private':
+            import groupchats2 as _g2
+            if await _g2.try_pending_reply(m): return
         if not charvoice.cooldown_ok((m.chat.id, m.from_user.id), 25): return
         p = await pool(); ch = None
         try:
@@ -532,6 +546,8 @@ def build_router():
                 if pl: ch = await char_name(c, pl['id'], pl['username'])
         except Exception: pass
         await m.reply(charvoice.reply_for(ch, text))
+    import groupchats2 as _g2
+    _g2.register(r)
     return r
 
 def setup(dp, bot, pool_getter, canon, region):
