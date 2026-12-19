@@ -196,17 +196,25 @@ async function loadHome(){
 async function clock(a){try{await api('/api/admin/game-clock/'+a,'POST');toast(a==='start'?'ساعت بازی شروع شد':'ساعت متوقف شد');loadHome()}catch(e){toast(e.message,1)}}
 
 async function ensureHouses(){if(!HOUSES.length){try{var j=await api('/api/admin/houses');HOUSES=j.houses||[]}catch(e){}}return HOUSES}
+var SHOW_ALL=false;
+async function fetchAllPlayers(){var out=[],p=1,pages=1,q=encodeURIComponent($('plQ').value||'');do{var j=await api('/api/admin/players?limit=50&page='+p+'&search='+q);out=out.concat(j.players||[]);pages=j.pages||1;p++}while(p<=pages&&p<=30);return out}
+function togAll(){SHOW_ALL=!SHOW_ALL;loadPlayers(1)}
 async function loadPlayers(p){
   PL_PAGE=p;await ensureHouses();
-  try{var j=await api('/api/admin/players?limit=15&page='+p+'&search='+encodeURIComponent($('plQ').value||''));
-    $('plList').innerHTML=(j.players||[]).map(function(x){
+  try{var all=await fetchAllPlayers();var searching=!!($('plQ').value||'').trim();
+    var inGame=function(x){return x.house_id||x.castle_name||x.role==='admin'||x.is_super_admin};
+    var list=(SHOW_ALL||searching)?all:all.filter(inGame);var hid=all.length-all.filter(inGame).length;
+    var per=15,pg=Math.max(1,Math.ceil(list.length/per));if(p>pg)p=PL_PAGE=pg;var sl=list.slice((p-1)*per,p*per);
+    var top='<div class="row" style="margin-bottom:10px"><span class="sub sp">'+(SHOW_ALL||searching?'همهٔ بازیکن‌ها':'فقط بازیکنان دارای خاندان')+' · '+list.length+' نفر'+(!SHOW_ALL&&!searching&&hid?' ('+hid+' نفر بدون خاندان پنهان است)':'')+'</span><button class="btn sm sec2" onclick="togAll()">'+(SHOW_ALL?'پنهان‌کردن بدون‌خاندان':'نمایش همه')+'</button></div>';
+    $('plList').innerHTML=top+(sl.map(function(x){
       return '<div class="card"><div class="row"><div class="sp"><div class="name">'+esc(x.username)+(x.is_super_admin?' 👑':'')+'</div><div class="sub">#'+x.id+' · tg '+esc(x.telegram_id||'—')+'</div></div>'+
       '<span class="chip '+(x.is_active?'ok':'r')+'">'+(x.is_active?'فعال':'مسدود')+'</span></div>'+
-      '<div class="row" style="margin-top:8px"><span class="chip g">'+esc(ROLE[x.role]||x.role)+'</span><span class="chip">'+esc(x.house_name||'بدون خاندان')+'</span><span class="chip">'+esc(x.castle_name||'بدون قلعه')+'</span><div class="sp"></div><button class="btn sm sec2" onclick="editPlayer('+x.id+')">✏️ مدیریت</button></div></div>'}).join('')||'<div class="empty">بازیکنی پیدا نشد</div>';
-    window._pl={};(j.players||[]).forEach(function(x){window._pl[x.id]=x});
-    var pg=j.pages||1,h='';if(pg>1){h='<button class="btn sm sec2" '+(p<=1?'disabled':'')+' onclick="loadPlayers('+(p-1)+')">قبلی</button><span class="sub" style="align-self:center">'+p+' / '+pg+'</span><button class="btn sm sec2" '+(p>=pg?'disabled':'')+' onclick="loadPlayers('+(p+1)+')">بعدی</button>'}
-    $('plPager').innerHTML=h;
+      '<div class="row" style="margin-top:8px"><span class="chip g">'+esc(ROLE[x.role]||x.role)+'</span><span class="chip">'+esc(x.house_name||'بدون خاندان')+'</span><span class="chip">'+esc(x.castle_name||'بدون قلعه')+'</span><div class="sp"></div><button class="btn sm sec2" onclick="editPlayer('+x.id+')">✏️ مدیریت</button></div></div>'}).join('')||'<div class="empty">بازیکنی پیدا نشد</div>');
+    window._pl={};all.forEach(function(x){window._pl[x.id]=x});
+    var h2='';if(pg>1){h2='<button class="btn sm sec2" '+(p<=1?'disabled':'')+' onclick="loadPlayers('+(p-1)+')">قبلی</button><span class="sub" style="align-self:center">'+p+' / '+pg+'</span><button class="btn sm sec2" '+(p>=pg?'disabled':'')+' onclick="loadPlayers('+(p+1)+')">بعدی</button>'}
+    $('plPager').innerHTML=h2;
   }catch(e){toast(e.message,1)}}
+/*DODV8*/
 var ROLE={player:'بازیکن',house_leader:'بزرگ خاندان',treasurer:'خزانه‌دار',admin:'ادمین'};
 function editPlayer(id){var x=window._pl[id];if(!x)return;
   openM('<h3>'+esc(x.username)+'</h3>'+
