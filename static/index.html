@@ -1539,7 +1539,7 @@ var REG=[
 var OTHER={k:'other',n:'سایر',i:'🏰',c:'#aa9a7c',h:[]};/*DODREGADD*/(function(){var add=[['استارک',['مورمونت']],['آرین',['وینوود','هانتر']],['گریجوی',['دروم']],['تالی',['مالیستر']],['لنیستر',['مارکبراند','تارباک']],['بارثیون',['دانداریون']]];add.forEach(function(a){REG.forEach(function(r){if(r.h.indexOf(a[0])>=0){a[1].forEach(function(n){if(r.h.indexOf(n)<0)r.h.push(n)})}})})})();
 function norm(s){return String(s||'').replace(/[‌\s]/g,'')}
 function regionOf(name){var n=norm(name);for(var i=0;i<REG.length;i++){if(REG[i].h.indexOf(n)>=0)return REG[i]}return OTHER}
-var ov=null,box=null,poll=null,openHouse=null,curRegion=null,data=null,openBio={};
+var ov=null,box=null,poll=null,openHouse=null,curRegion=null,data=null,openBio={},gFilter='all',qs='';/*DODJOIN2*/
 function errText(j){return ERR[j.error]||j.error||'خطا'}
 function logout(){call('POST','/api/logout',{}).then(function(){try{sessionStorage.removeItem('dod_session_token')}catch(e){}location.reload()})}
 function groups(){var map={};data.houses.forEach(function(h){var r=regionOf(h.name);(map[r.k]=map[r.k]||{r:r,houses:[],free:0}).houses.push(h);map[r.k].free+=h.characters.length});
@@ -1558,81 +1558,110 @@ function statusCard(m){
   c2.appendChild(el('div','font-weight:bold;color:#e08a82','❌ درخواست قبلی رد شد'));
   c2.appendChild(el('div',null,m.note||'کرکتر دیگری انتخاب کن.'));return c2}
  return null}
-function charRow(ch,m,col){
- var f=ch.gender==='female',ml=ch.gender==='male';
- var row=el('div','padding:11px 12px;border-top:1px solid #33291f;color:#f1e6cf;font:13px Tahoma');
- var top=el('div','display:flex;align-items:center;gap:10px');
- var badge=el('div','flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:bold 18px Tahoma;color:#fff;background:'+(f?'#b64c7c':ml?'#3f6fb0':'#6b5f4f'),f?'♀':ml?'♂':'؟');
- var info=el('div','flex:1;min-width:0');
- info.appendChild(el('div','font:bold 14px Tahoma;color:#fff0cf',ch.name));
- var sub=[(f?'زن':ml?'مرد':'نامشخص')];if(ch.age)sub.push('سن: '+ch.age);if(ch.title)sub.push(ch.title);
- info.appendChild(el('div','color:#b7a789;font:11px/1.9 Tahoma',sub.join(' · ')));
- var pend=m&&m.status==='pending'&&m.character_id===ch.id;
+function gstyle(g){var f=g==='female',m=g==='male';return {f:f,m:m,ac:f?'#ee82ae':m?'#74a8ee':'#b7a789',bd:f?'#7e3c59':m?'#36527f':'#4a3d2e',bg:f?'linear-gradient(155deg,#3a1f2c,#1c1318)':m?'linear-gradient(155deg,#1d283b,#13161e)':'linear-gradient(155deg,#2a2218,#17120d)',lbl:f?'♀ زن':m?'♂ مرد':'نامشخص',em:f?'👸':m?'🤴':'👤'}}
+function pill(t,c,bg){return el('span','display:inline-block;margin:2px 0 0 5px;padding:2px 9px;border-radius:20px;font:11px Tahoma;color:'+c+';background:'+bg+';border:1px solid '+c+'55',t)}
+function avatar(s){var a=el('div','position:relative;flex:none;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:29px;border:2px solid '+s.ac+';background:radial-gradient(circle at 35% 25%,'+s.ac+'44,#0d1017);box-shadow:0 0 16px '+s.ac+'44,inset 0 0 10px #000a',s.em);
+ a.appendChild(el('div','position:absolute;bottom:-4px;right:-4px;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:bold 14px Tahoma;color:#fff;background:'+s.ac+';border:2px solid #120d09',s.f?'♀':s.m?'♂':'؟'));return a}
+function reqBtn(ch,m){var pend=m&&m.status==='pending'&&m.character_id===ch.id;
  var b=el('button',BTN,pend?'✓ درخواست شد':'درخواست');if(pend){b.disabled=true;b.style.opacity='.6'}
- b.onclick=function(){if(!window.confirm('درخواست برای «'+ch.name+'» ثبت شود؟'))return;b.disabled=true;call('POST','/api/join/request',{character_id:ch.id}).then(function(j){if(!j.ok)alert(errText(j));load()})};
- top.appendChild(badge);top.appendChild(info);top.appendChild(b);row.appendChild(top);
- if(ch.pending&&!pend)row.appendChild(el('div','font:11px Tahoma;color:#d9a35a;margin-top:4px;padding-right:44px','🔥 '+ch.pending+' نفر برای این کرکتر درخواست داده‌اند'));
+ b.onclick=function(){if(!window.confirm('درخواست برای «'+ch.name+'» ثبت شود؟'))return;b.disabled=true;call('POST','/api/join/request',{character_id:ch.id}).then(function(j){if(!j.ok)alert(errText(j));load()})};return b}
+function charRow(ch,m,col){
+ var s=gstyle(ch.gender);
+ var row=el('div','margin:9px 10px;padding:12px;border-radius:15px;border:1px solid '+s.bd+';background:'+s.bg+';box-shadow:0 7px 18px #0007,inset 0 1px 0 rgba(255,255,255,.05);color:#f1e6cf;font:13px Tahoma');
+ var top=el('div','display:flex;align-items:center;gap:12px');
+ var info=el('div','flex:1;min-width:0');
+ info.appendChild(el('div','font:bold 15px Tahoma;color:#fff0cf;text-shadow:0 2px 8px #000',ch.name));
+ var pr=el('div','margin-top:3px');pr.appendChild(pill(s.lbl,s.ac,s.ac+'22'));
+ if(ch.age)pr.appendChild(pill('سن '+ch.age,'#d6c6a7','#ffffff10'));
+ if(ch.title)pr.appendChild(pill(ch.title,'#e8c778','#e8c77814'));
+ info.appendChild(pr);
+ top.appendChild(avatar(s));top.appendChild(info);top.appendChild(reqBtn(ch,m));row.appendChild(top);
+ if(ch.pending&&!(m&&m.status==='pending'&&m.character_id===ch.id))row.appendChild(el('div','font:11px Tahoma;color:#d9a35a;margin-top:7px;padding-right:68px','🔥 '+ch.pending+' نفر برای این کرکتر درخواست داده‌اند'));
  if(ch.bio){var open=!!openBio[ch.id];
-  var p=el('div','margin:7px 44px 0 0;font:12px/1.9 Tahoma;color:#cdbfa4;'+(open?'':'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden'),ch.bio);
+  var p=el('div','margin:9px 0 0;padding-top:8px;border-top:1px dashed '+s.bd+';font:12px/1.9 Tahoma;color:#cdbfa4;'+(open?'':'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden'),ch.bio);
   p.onclick=function(){openBio[ch.id]=!open;render()};row.appendChild(p);
-  if(!open&&ch.bio.length>110){var more=el('div','margin:2px 44px 0 0;font:11px Tahoma;color:'+col,'ادامه ▾');more.onclick=function(){openBio[ch.id]=true;render()};row.appendChild(more)}}
+  if(!open&&ch.bio.length>110){var more=el('div','margin-top:2px;font:11px Tahoma;color:'+s.ac,'ادامه ▾');more.onclick=function(){openBio[ch.id]=true;render()};row.appendChild(more)}}
  return row}
 function sideOf(ch){var t=String(ch.title||'');if(t.indexOf('سبز')>=0)return {n:'💚 جبهه سبزها',c:'#6fbf73'};if(t.indexOf('سیاه')>=0)return {n:'🖤 جبهه سیاه‌ها',c:'#b9bcc6'};return {n:'شوالیه مستقل',c:'#aa9a7c'}}
 function knightRow(ch,m){
- var row=el('div','display:flex;align-items:center;gap:10px;padding:11px 12px;border-top:1px solid #33291f;color:#f1e6cf;font:13px Tahoma');
- var badge=el('div','flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:bold 18px Tahoma;color:#fff;background:#3f6fb0','♂');
- var info=el('div','flex:1;min-width:0');var sd=sideOf(ch);
+ var s=gstyle(ch.gender||'male'),sd=sideOf(ch);
+ var row=el('div','margin:9px 10px;padding:11px 12px;border-radius:15px;border:1px solid '+s.bd+';background:'+s.bg+';box-shadow:0 7px 18px #0007;display:flex;align-items:center;gap:12px;color:#f1e6cf;font:13px Tahoma');
+ var info=el('div','flex:1;min-width:0');
  info.appendChild(el('div','font:bold 14px Tahoma;color:#fff0cf',ch.name));
- info.appendChild(el('div','font:11.5px/1.9 Tahoma;color:'+sd.c,sd.n));
- var pend=m&&m.status==='pending'&&m.character_id===ch.id;
- var b=el('button',BTN,pend?'✓ درخواست شد':'درخواست');if(pend){b.disabled=true;b.style.opacity='.6'}
- b.onclick=function(){if(!window.confirm('درخواست برای «'+ch.name+'» ثبت شود؟'))return;b.disabled=true;call('POST','/api/join/request',{character_id:ch.id}).then(function(j){if(!j.ok)alert(errText(j));load()})};
- row.appendChild(badge);row.appendChild(info);row.appendChild(b);return row}
-function knightView(){
- var wrap=el('div','margin:9px 0;border:1px solid #4a3d2e;border-right:4px solid #c7ccd6;border-radius:14px;background:#1b1510;overflow:hidden');
+ var pr=el('div','margin-top:3px');pr.appendChild(pill(s.lbl,s.ac,s.ac+'22'));pr.appendChild(pill(sd.n,sd.c,sd.c+'1a'));info.appendChild(pr);
+ row.appendChild(avatar(s));row.appendChild(info);row.appendChild(reqBtn(ch,m));return row}
+function knightView(list){
+ var wrap=el('div','margin:10px 0;border:1px solid #5a4630;border-right:5px solid #c7ccd6;border-radius:16px;background:linear-gradient(160deg,#241a12,#120e0b);overflow:hidden;box-shadow:0 9px 22px #0008');
  var hd=el('div','padding:12px 14px;color:'+GOLD+';font:bold 14px Tahoma','شوالیه‌ها و شخصیت‌های مستقل');
  hd.appendChild(el('div','font:11px/1.9 Tahoma;color:#aa9a7c;margin-top:2px','خاندانِ خدمت را ادمین بعد از تأیید تعیین می‌کند.'));
  wrap.appendChild(hd);
- [['سبز','💚 جبهه سبزها'],['سیاه','🖤 جبهه سیاه‌ها'],['',' شوالیه‌های دیگر']].forEach(function(sec){
-  var list=data.knights.filter(function(ch){var t=String(ch.title||'');return sec[0]?t.indexOf(sec[0])>=0:(t.indexOf('سبز')<0&&t.indexOf('سیاه')<0)});
-  if(!list.length)return;
-  wrap.appendChild(el('div','padding:8px 12px;background:#241c15;color:#d6c6a7;font:bold 12px Tahoma;border-top:1px solid #33291f',sec[1]+' ('+list.length+')'));
-  list.forEach(function(ch){wrap.appendChild(knightRow(ch,data.mine))})});
- box.appendChild(wrap)}
+ [['سبز','💚 جبهه سبزها'],['سیاه','🖤 جبهه سیاه‌ها'],['','⚔️ شوالیه‌های دیگر']].forEach(function(sec){
+  var l2=list.filter(function(ch){var t=String(ch.title||'');return sec[0]?t.indexOf(sec[0])>=0:(t.indexOf('سبز')<0&&t.indexOf('سیاه')<0)});
+  if(!l2.length)return;
+  wrap.appendChild(el('div','padding:8px 12px;background:#241c15;color:#d6c6a7;font:bold 12px Tahoma;border-top:1px solid #33291f',sec[1]+' ('+l2.length+')'));
+  l2.forEach(function(ch){wrap.appendChild(knightRow(ch,data.mine))})});
+ return wrap}
+function gmatch(ch){if(gFilter!=='all'&&ch.gender!==gFilter)return false;if(qs&&norm(ch.name+' '+(ch.title||'')).indexOf(norm(qs))<0)return false;return true}
+function cnt(list){var a=0,b=0;list.forEach(function(c){if(c.gender==='male')a++;else if(c.gender==='female')b++});return [a,b]}
+function houseBlock(h,g,forceOpen){
+ var list=h.characters.filter(gmatch);if(!list.length)return null;
+ var isOpen=forceOpen||openHouse===h.id,c2=cnt(h.characters);
+ var wrap=el('div','margin:10px 0;border:1px solid #5a4630;border-right:5px solid '+g.r.c+';border-radius:16px;background:linear-gradient(160deg,#241a12,#120e0b);overflow:hidden;box-shadow:0 9px 22px #0008');
+ var head=el('button','width:100%;text-align:right;background:transparent;color:'+GOLD+';border:0;padding:14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px');
+ var l=el('div',null);l.appendChild(el('div','font:bold 16px Tahoma;text-shadow:0 2px 10px #000',h.name));
+ if(h.castle)l.appendChild(el('div','font:11px Tahoma;color:#aa9a7c;margin-top:2px','🏰 '+h.castle));
+ head.appendChild(l);
+ var r2=el('div','text-align:left;font:12px/1.8 Tahoma;color:#d6c6a7');
+ r2.appendChild(el('div',null,list.length+' کرکتر آزاد '+(isOpen?'▲':'▼')));
+ r2.appendChild(el('div','font-size:11px','♂ '+c2[0]+'  ·  ♀ '+c2[1]));head.appendChild(r2);
+ head.onclick=function(){openHouse=isOpen&&!forceOpen?null:h.id;render()};
+ wrap.appendChild(head);
+ if(isOpen){var body=el('div','padding:2px 0 8px;border-top:1px solid #33291f');list.forEach(function(ch){body.appendChild(charRow(ch,data.mine,g.r.c))});wrap.appendChild(body)}
+ return wrap}
 function render(){
- var keep=ov?ov.scrollTop:0;box.textContent='';
- var hero=el('div','text-align:center;padding:8px 0 4px');
- hero.appendChild(el('div','font-size:34px','🐉'));
- hero.appendChild(el('div','color:'+GOLD+';font:bold 20px Tahoma;margin:2px 0','به رقص اژدهایان خوش آمدی'));
+ var keep=ov?ov.scrollTop:0,focusQ=document.activeElement&&document.activeElement.id==='dodq';box.textContent='';
+ var hero=el('div','text-align:center;padding:10px 0 6px;position:relative');
+ hero.appendChild(el('div','font-size:38px;filter:drop-shadow(0 0 14px rgba(240,138,36,.7))','🐉'));
+ hero.appendChild(el('div','color:'+GOLD+';font:bold 21px Tahoma;margin:3px 0;text-shadow:0 2px 14px rgba(214,173,89,.5)','به رقص اژدهایان خوش آمدی'));
  hero.appendChild(el('div','color:#d6c6a7;font:12.5px/2 Tahoma','اول سرزمین، بعد خاندان و کرکترت را انتخاب کن. ادمین درخواست‌ها را بررسی می‌کند و تصمیم می‌گیرد چه کسی کدام کرکتر را بگیرد.'));
+ hero.appendChild(el('div','height:1px;margin:12px auto 0;width:80%;background:linear-gradient(90deg,transparent,#b88a3e,transparent)'));
  box.appendChild(hero);
  var sc=statusCard(data.mine);if(sc)box.appendChild(sc);
  var gs=groups();
  if(!gs.length){box.appendChild(el('div','color:#aa9a7c;padding:16px 0;font:13px Tahoma','فعلا کرکتر آزادی وجود ندارد.'));}
  else{
-  if(!curRegion||!gs.some(function(g){return g.r.k===curRegion}))curRegion=gs[0].r.k;
-  var chips=el('div','display:flex;gap:8px;overflow-x:auto;padding:8px 2px 10px;position:sticky;top:0;background:rgba(10,7,5,.97);z-index:2');
-  gs.forEach(function(g){var on=g.r.k===curRegion;
-   var b=el('button','flex:none;border-radius:20px;padding:7px 13px;font:bold 12px Tahoma;cursor:pointer;border:1px solid '+(on?g.r.c:'#4a3d2e')+';background:'+(on?g.r.c:'#1d1712')+';color:'+(on?'#1a1209':'#d6c6a7'),g.r.i+' '+g.r.n+' ('+g.free+')');
-   b.onclick=function(){curRegion=g.r.k;openHouse=null;render()};chips.appendChild(b)});
-  box.appendChild(chips);
-  var g=gs.filter(function(x){return x.r.k===curRegion})[0];
-  var rh=el('div','display:flex;align-items:center;gap:8px;margin:2px 0 8px;color:'+g.r.c+';font:bold 15px Tahoma');
-  rh.appendChild(el('span','font-size:22px',g.r.i));rh.appendChild(el('span',null,g.r.n));box.appendChild(rh);
-  if(g.r.k==='knights')knightView();
-  else g.houses.forEach(function(h){
-   var isOpen=openHouse===h.id;
-   var wrap=el('div','margin:9px 0;border:1px solid #4a3d2e;border-right:4px solid '+g.r.c+';border-radius:14px;background:#1b1510;overflow:hidden');
-   var head=el('button','width:100%;text-align:right;background:linear-gradient(90deg,#241c15,#1b1510);color:'+GOLD+';border:0;padding:13px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center');
-   var l=el('div',null);l.appendChild(el('div','font:bold 15px Tahoma',h.name));
-   if(h.castle)l.appendChild(el('div','font:11px Tahoma;color:#aa9a7c;margin-top:2px','🏰 '+h.castle));
-   head.appendChild(l);head.appendChild(el('span','color:#b7a789;font:12px Tahoma',h.characters.length+' کرکتر آزاد '+(isOpen?'▲':'▼')));
-   head.onclick=function(){openHouse=isOpen?null:h.id;render()};
-   wrap.appendChild(head);
-   if(isOpen)h.characters.forEach(function(ch){wrap.appendChild(charRow(ch,data.mine,g.r.c))});
-   box.appendChild(wrap)})}
+  var all=[];data.houses.forEach(function(h){all=all.concat(h.characters)});(data.knights||[]).forEach(function(k){all.push(k)});
+  var tc=cnt(all);
+  var tools=el('div','position:sticky;top:0;z-index:3;background:rgba(10,7,5,.97);padding:6px 2px 8px;margin:0 -2px');
+  var sb=el('input','width:100%;box-sizing:border-box;padding:10px 14px;border-radius:12px;border:1px solid #6b5636;background:#16110d;color:#f1e6cf;font:13px Tahoma;outline:none');
+  sb.id='dodq';sb.type='search';sb.placeholder='🔎 جستجوی نام کرکتر…';sb.value=qs;
+  sb.oninput=function(){qs=sb.value;render()};tools.appendChild(sb);
+  var gr=el('div','display:flex;gap:8px;margin-top:8px');
+  [['all','همه ('+all.length+')','#e8c778'],['male','♂ مردان ('+tc[0]+')','#74a8ee'],['female','♀ بانوان ('+tc[1]+')','#ee82ae']].forEach(function(x){var on=gFilter===x[0];
+   var b=el('button','flex:1;padding:8px 4px;border-radius:12px;font:bold 12px Tahoma;cursor:pointer;border:1px solid '+(on?x[2]:'#4a3d2e')+';background:'+(on?x[2]:'#1d1712')+';color:'+(on?'#1a1209':'#d6c6a7'),x[1]);
+   b.onclick=function(){gFilter=x[0];render()};gr.appendChild(b)});
+  tools.appendChild(gr);
+  if(!qs){
+   var chips=el('div','display:flex;gap:8px;overflow-x:auto;padding:9px 2px 2px');
+   if(!curRegion||!gs.some(function(g){return g.r.k===curRegion}))curRegion=gs[0].r.k;
+   gs.forEach(function(g){var on=g.r.k===curRegion;
+    var b=el('button','flex:none;border-radius:20px;padding:7px 13px;font:bold 12px Tahoma;cursor:pointer;border:1px solid '+(on?g.r.c:'#4a3d2e')+';background:'+(on?g.r.c:'#1d1712')+';color:'+(on?'#1a1209':'#d6c6a7'),g.r.i+' '+g.r.n+' ('+g.free+')');
+    b.onclick=function(){curRegion=g.r.k;openHouse=null;render()};chips.appendChild(b)});
+   tools.appendChild(chips)}
+  box.appendChild(tools);
+  var shown=0;
+  gs.forEach(function(g){
+   if(!qs&&g.r.k!==curRegion)return;
+   var blocks=[];
+   if(g.r.k==='knights'){var kl=(data.knights||[]).filter(gmatch);if(kl.length){blocks.push(knightView(kl));}}
+   else g.houses.forEach(function(h){var b=houseBlock(h,g,!!qs);if(b)blocks.push(b)});
+   if(!blocks.length)return;
+   var rh=el('div','display:flex;align-items:center;gap:8px;margin:12px 0 4px;color:'+g.r.c+';font:bold 16px Tahoma;text-shadow:0 2px 10px #000');
+   rh.appendChild(el('span','font-size:23px',g.r.i));rh.appendChild(el('span',null,g.r.n));box.appendChild(rh);
+   blocks.forEach(function(b){box.appendChild(b);shown++})});
+  if(!shown)box.appendChild(el('div','color:#aa9a7c;padding:22px 0;text-align:center;font:13px Tahoma','کرکتری با این فیلتر پیدا نشد.'))}
  var out=el('button',BTN2+';margin-top:18px','خروج');out.onclick=logout;box.appendChild(out);
- if(ov)ov.scrollTop=keep}
+ if(ov)ov.scrollTop=keep;if(focusQ){var q=document.getElementById('dodq');if(q){q.focus();try{q.setSelectionRange(q.value.length,q.value.length)}catch(e){}}}}
 function load(){call('GET','/api/join/options').then(function(j){
  if(j._status===409&&j.error==='already_in_house'){location.reload();return}
  if(!j.ok){box.textContent='';box.appendChild(el('div','color:#d4555a;padding:16px','خطا: '+errText(j)));return}
