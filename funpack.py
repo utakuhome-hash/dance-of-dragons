@@ -46,7 +46,7 @@ def register(r):
     async def gossip(m: Message):
         if cd(m, 'gossip', 20): await m.reply('🗣 ' + random.choice(GOSSIPS))
 
-    @r.message(Command('oath'))
+    @r.message(Command('oath_old'))
     async def oath(m: Message):
         if cd(m, 'oath', 20): await m.reply('📜 ' + random.choice(OATHS))
 

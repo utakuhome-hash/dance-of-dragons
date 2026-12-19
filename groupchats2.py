@@ -452,3 +452,6 @@ def register(r):
 
     import trial as _tr  # DODV10
     _tr.register(r)
+
+    import oaths as _oa  # DODV12
+    _oa.register(r)
