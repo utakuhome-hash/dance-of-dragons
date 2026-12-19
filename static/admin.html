@@ -128,6 +128,8 @@ nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;b
 
 <section id="s-tools" class="sec">
   <h2>🛠 ابزار</h2>
+  <div class="card warn"><div class="name">🚪 خالی‌کردن خاندان و کرکتر</div><div class="sub">همهٔ بازیکن‌ها (جز ادمین‌ها) از خاندان و قلعه و کرکترشان بیرون می‌آیند؛ حساب‌هایشان می‌ماند. پشتیبان گرفته می‌شود و با «برگرداندن» دوباره درمی‌آید.</div><div class="row" style="margin-top:10px"><button class="btn red sm" onclick="rel('release-all')">خالی کن</button><button class="btn sec2 sm" onclick="rel('release-undo')">↩️ برگرداندن آخرین خالی‌سازی</button></div></div>
+  
   <div class="card warn"><div class="name">⚠️ بازنشانی اقتصاد</div><div class="sub">موجودی همهٔ خاندان‌ها به حالت اولیه برمی‌گردد.</div>
     <div class="row" style="margin-top:10px"><button class="btn red sm" onclick="danger('economy')">بازنشانی اقتصاد</button></div></div>
   <div class="card warn"><div class="name">☠️ بازنشانی کل بازی</div><div class="sub">سال و فصل و وضعیت بازی به ابتدا برمی‌گردد و ساعت متوقف می‌شود.</div>
@@ -290,6 +292,9 @@ async function reconcile(){try{await api('/api/admin/chats/reconcile','POST',{})
 function danger(w){var word='RESET';openM('<h3>⚠️ تأیید نهایی</h3><div class="sub">این کار برگشت‌ناپذیر است. برای ادامه بنویس: <b>'+word+'</b></div><input id="dz" style="margin-top:10px"><div class="row" style="margin-top:12px"><button class="btn red sp" onclick="dangerDo(\''+w+'\')">انجام بده</button></div>')}
 async function dangerDo(w){if($('dz').value.trim()!=='RESET'){toast('کلمه درست نیست',1);return}
   try{await api('/api/admin/'+(w==='economy'?'economy':'game-state')+'/reset','POST',{});toast('انجام شد');closeM();loadHome()}catch(e){toast(e.message,1)}}
+function rel(w){openM('<h3>⚠️ تأیید نهایی</h3><div class="sub">برای ادامه بنویس: <b>RESET</b></div><input id="dz" style="margin-top:10px"><div class="row" style="margin-top:12px"><button class="btn red sp" onclick="relDo(\''+w+'\')">انجام بده</button></div>')}
+async function relDo(w){if($('dz').value.trim()!=='RESET'){toast('کلمه درست نیست',1);return}try{var j=await api('/api/admin/players/'+w,'POST',{confirm:'RESET'});toast(w==='release-all'?('انجام شد: '+j.released+' بازیکن'):'برگردانده شد');closeM();loadHome()}catch(e){toast(e.message,1)}}
+/*DODV7*/
 function loadAll(){var a=document.querySelector('.sec.on');var t=a.id.slice(2);(LOAD[t]||loadHome)()}
 
 (async function(){

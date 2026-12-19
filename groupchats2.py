@@ -246,8 +246,8 @@ async def maybe_fun(m, is_ws, me):
         text = m.text or ''
         if not text or text.startswith('/') or len(text) < 3: return
         line, themed = pick_fun(text)
-        if random.random() > (0.55 if themed else 0.05): return
-        if not charvoice.cooldown_ok((m.chat.id, 'fun'), 150): return
+        if random.random() > ((0.85 if themed else 0.28) if is_ws else (0.55 if themed else 0.05)): return
+        if not charvoice.cooldown_ok((m.chat.id, 'fun'), 35 if is_ws else 150): return
         if me and not is_ws and random.random() < 0.4:
             p = g.S['pool_getter']()
             async with p.acquire() as c:
@@ -441,3 +441,6 @@ def register(r):
 
     import newsdesk as _nd  # DODNEWS
     _nd.register(r)
+
+    import funpack as _fp  # DODV7
+    _fp.register(r)

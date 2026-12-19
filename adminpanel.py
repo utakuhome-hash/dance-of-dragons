@@ -53,6 +53,11 @@ def add_routes(app, require_super_admin, base_dir):
         asyncio.create_task(g.reconcile(force=True))
         return web.json_response({'ok': True})
 
+    try:
+        import adminrelease as _ar  # DODV7
+        _ar.add_routes(app, require_super_admin)
+    except Exception:
+        log.exception('adminrelease failed')
     app.router.add_get('/admin', page)
     app.router.add_get('/admin.html', page)
     app.router.add_get('/api/admin/chats', chats)
