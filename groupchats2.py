@@ -308,7 +308,7 @@ async def set_admin_menus():
         from aiogram.types import MenuButtonWebApp, WebAppInfo
         p = await g.pool()
         async with p.acquire() as c:
-            rows = await c.fetch("SELECT telegram_id FROM players WHERE is_super_admin=TRUE AND role='admin' AND is_active AND telegram_id IS NOT NULL")
+            rows = await c.fetch("SELECT telegram_id FROM players WHERE is_super_admin=TRUE AND is_active AND telegram_id IS NOT NULL")
         for r in rows:
             try:
                 await g.S['bot'].set_chat_menu_button(chat_id=r['telegram_id'], menu_button=MenuButtonWebApp(text='👑 پنل ادمین', web_app=WebAppInfo(url=base.rstrip('/') + '/admin')))

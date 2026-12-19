@@ -790,7 +790,7 @@ const pages={"dashboard":"<!DOCTYPE html>\n<html lang=\"fa\" dir=\"rtl\">\n<head
    bar.replaceChildren();
    if(player.is_super_admin && player.role==='admin'){
     const clockBtn=document.createElement('button');clockBtn.id='quickGameClock';clockBtn.textContent='ساعت بازی…';clockBtn.onclick=()=>quickGameClock(clockBtn);bar.append(clockBtn);
-    const b=document.createElement('button');b.textContent='مدیریت بازیکن‌ها';b.onclick=adminOpen;bar.append(b);
+    const b=document.createElement('button');b.textContent='مدیریت بازیکن‌ها';b.onclick=adminOpen;bar.append(b);const pb=document.createElement('button');pb.textContent='👑 پنل فرمانروا';pb.onclick=()=>{location.href='/admin'};bar.append(pb);/*DODADMLINK*/
     refreshQuickGameClock(clockBtn);
    }
    const out=document.createElement('button');const _adm=(player.is_super_admin && player.role==='admin');out.textContent=_adm?'خروج':'خروج از خاندان';out.onclick=_adm?logout:dodLeaveHouse;bar.append(out);
