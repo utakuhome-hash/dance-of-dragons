@@ -5947,6 +5947,22 @@ async def _house_hero_buffs(conn, house_id):
     return total
 
 
+try:  # DODV31
+    import knights as _kn31
+    _hhb31 = _house_hero_buffs
+
+    async def _house_hero_buffs(conn, house_id):
+        total = dict(await _hhb31(conn, house_id))
+        try:
+            for _k, _v in (await _kn31.house_buffs(conn, house_id)).items():
+                total[_k] = round(total.get(_k, 0) + _v, 4)
+        except Exception:
+            logging.exception('knight buffs failed')
+        return total
+except Exception:
+    logging.exception('knights import failed')
+
+
 def _hero_income_mult(buffs, key):
     b = buffs or {}
     if key == "subjects":
@@ -7185,7 +7201,7 @@ async def public_profiles_list_handler(request):
             rows = await conn.fetch("""
                 SELECT id, character_name, title, location, house
                 FROM character_profiles
-                WHERE owner_player_id IS NOT NULL
+                WHERE owner_player_id IS NOT NULL AND house IS DISTINCT FROM 'شوالیه‌ها'
                 ORDER BY character_name
             """)
     return web.json_response({"ok": True, "profiles": [dict(row) for row in rows]})
@@ -8256,6 +8272,11 @@ def create_app():
     app.router.add_post("/api/auth/desktop/request", desktop_login_request_handler)
     app.router.add_get("/api/auth/desktop/{code}", desktop_login_status_handler)
     app.router.add_get("/api/me", me_handler)
+    try:  # DODV31
+        import knights as _kn31r
+        _kn31r.add_routes(app, __import__('sys').modules[__name__])
+    except Exception:
+        logging.exception("knights routes failed")
     app.router.add_get("/api/profiles", profiles_list_handler)
     app.router.add_get("/api/profiles/public", public_profiles_list_handler)
     app.router.add_get("/api/profiles/{profile_id}", profile_detail_handler)
