@@ -33,8 +33,13 @@ def body(t, final=None):
     return s
 
 async def display(c, tg, fb):
+    try:
+        import westeros as _w  # DODV24
+        _x = await _w.ws_name(c, tg)
+        if _x: return _x
+    except Exception: pass
     r = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", tg)
-    if not r: return (fallback or 'مهمان')  # DODV11
+    if not r: return (fb or 'مهمان')
     ch = await g.char_name(c, r['id'], r['username'])
     if ch:
         p = charvoice.profile_for(ch); return '%s %s' % (p['hon'], p['name'])

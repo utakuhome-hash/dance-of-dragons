@@ -545,6 +545,11 @@ def build_router():
                 pl = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", m.from_user.id)
                 if pl: ch = await char_name(c, pl['id'], pl['username'])
         except Exception: pass
+        try:
+            import westeros as _w  # DODV24
+            _inw, _pc = await _w.ws_persona(m.from_user.id)
+            if _inw: ch = _pc
+        except Exception: pass
         await m.reply(charvoice.reply_for(ch, text))
     import groupchats2 as _g2
     _g2.register(r)

@@ -9,6 +9,7 @@ TZ = datetime.timezone(datetime.timedelta(hours=3, minutes=30))
 WS_KEY = 'westeros'
 S = {'cur': None, 'seq': 0, 'next': None, 'task': None, 'last': None, 'tip': {}}
 DDL = ["""CREATE TABLE IF NOT EXISTS game_scores(day DATE, player_id BIGINT, points INT DEFAULT 0, PRIMARY KEY(day, player_id))""",
+       """CREATE TABLE IF NOT EXISTS game_scores2(day DATE, tg BIGINT, points INT DEFAULT 0, PRIMARY KEY(day, tg))""",
        """CREATE TABLE IF NOT EXISTS game_state(k TEXT PRIMARY KEY, v TEXT)"""]
 _ready = {'ok': False}
 FA = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
@@ -95,21 +96,23 @@ async def ensure(c):
     import westeros as _we
     await _we.ensure(c)
     for q in DDL: await c.execute(q)
+    try: await c.execute("INSERT INTO game_scores2(day,tg,points) SELECT s.day, p.telegram_id, s.points FROM game_scores s JOIN players p ON p.id=s.player_id WHERE p.telegram_id IS NOT NULL ON CONFLICT DO NOTHING")
+    except Exception as e: log.warning('mig: %r', e)
     _ready['ok'] = True
 
 async def ws_chat(c):
     return await c.fetchval("SELECT chat_id FROM chat_groups WHERE key=$1 AND chat_id IS NOT NULL", WS_KEY)
 
 async def who(c, tg):
-    r = await c.fetchrow("SELECT p.id, pe.name_fa FROM players p JOIN chat_personas pe ON pe.player_id=p.id WHERE p.telegram_id=$1 AND p.is_active", tg)
-    return (r['id'], r['name_fa']) if r else None
+    r = await c.fetchrow("SELECT tg, name_fa FROM chat_personas_tg WHERE tg=$1", tg)
+    return (r['tg'], r['name_fa']) if r else None
 
 async def award(c, pid, pts):
-    await c.execute("INSERT INTO game_scores(day,player_id,points) VALUES($1,$2,$3) ON CONFLICT (day,player_id) DO UPDATE SET points=game_scores.points+$3", today(), pid, pts)
+    await c.execute("INSERT INTO game_scores2(day,tg,points) VALUES($1,$2,$3) ON CONFLICT (day,tg) DO UPDATE SET points=game_scores2.points+$3", today(), pid, pts)
 
 async def board(c, total=False, limit=10):
-    if total: rows = await c.fetch("SELECT s.player_id, SUM(s.points) pts, pe.name_fa FROM game_scores s JOIN chat_personas pe ON pe.player_id=s.player_id GROUP BY s.player_id, pe.name_fa ORDER BY pts DESC LIMIT $1", limit)
-    else: rows = await c.fetch("SELECT s.player_id, s.points pts, pe.name_fa FROM game_scores s JOIN chat_personas pe ON pe.player_id=s.player_id WHERE s.day=$1 ORDER BY s.points DESC LIMIT $2", today(), limit)
+    if total: rows = await c.fetch("SELECT s.tg, SUM(s.points) pts, pe.name_fa FROM game_scores2 s JOIN chat_personas_tg pe ON pe.tg=s.tg GROUP BY s.tg, pe.name_fa ORDER BY pts DESC LIMIT $1", limit)
+    else: rows = await c.fetch("SELECT s.tg, s.points pts, pe.name_fa FROM game_scores2 s JOIN chat_personas_tg pe ON pe.tg=s.tg WHERE s.day=$1 ORDER BY s.points DESC LIMIT $2", today(), limit)
     return rows
 
 MEDALS = ['🥇', '🥈', '🥉']
@@ -248,7 +251,7 @@ async def launch(kind=None, force=False):
     p = await g.pool()
     async with p.acquire() as c:
         await ensure(c); cid = await ws_chat(c)
-        n = await c.fetchval("SELECT COUNT(*) FROM chat_personas")
+        n = await c.fetchval("SELECT COUNT(*) FROM chat_personas_tg")
     if not cid or (n < 2 and not force): return False
     if kind not in RUN:
         ks = [k for k in WEIGHT if k != S['last']]; kind = random.choices(ks, [WEIGHT[k] for k in ks])[0]
@@ -409,8 +412,8 @@ def register(r):
         async with p.acquire() as c:
             await ensure(c); w = await who(c, m.from_user.id)
             if not w: return await m.reply('اول با /character هویتِ وستروسی بگیر. 🏰')
-            d = await c.fetchval("SELECT points FROM game_scores WHERE day=$1 AND player_id=$2", today(), w[0]) or 0
-            t = await c.fetchval("SELECT COALESCE(SUM(points),0) FROM game_scores WHERE player_id=$1", w[0])
+            d = await c.fetchval("SELECT points FROM game_scores2 WHERE day=$1 AND tg=$2", today(), w[0]) or 0
+            t = await c.fetchval("SELECT COALESCE(SUM(points),0) FROM game_scores2 WHERE tg=$1", w[0])
         await m.reply('🏅 %s: امروز %s امتیاز | مجموع %s امتیاز' % (html.escape(w[1]), fa(d), fa(t)), parse_mode='HTML')
 
     @r.message(Command('challenge'))

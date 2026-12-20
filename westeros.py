@@ -28,7 +28,12 @@ TITLES = ['«نگهبانِ آخرین جامِ شراب»', '«پیشواز‌�
 LINES = ['نامت در دفتر دربار وستروس ثبت است.', 'وستروس هیچ‌چیز را فراموش نمی‌کند.']
 _ready = {'ok': False}
 DDL = ["""CREATE TABLE IF NOT EXISTS chat_personas(player_id BIGINT PRIMARY KEY, gender TEXT, hon TEXT, first_fa TEXT, name_fa TEXT, name_en TEXT UNIQUE,
+        locked BOOLEAN DEFAULT FALSE, rerolls INT DEFAULT 0, created_at TIMESTAMPTZ DEFAULT NOW())""",
+       """CREATE TABLE IF NOT EXISTS chat_personas_tg(tg BIGINT PRIMARY KEY, gender TEXT, hon TEXT, first_fa TEXT, name_fa TEXT, name_en TEXT UNIQUE,
         locked BOOLEAN DEFAULT FALSE, rerolls INT DEFAULT 0, created_at TIMESTAMPTZ DEFAULT NOW())"""]
+MIG = """INSERT INTO chat_personas_tg(tg,gender,hon,first_fa,name_fa,name_en,locked,rerolls)
+         SELECT p.telegram_id, pe.gender, pe.hon, pe.first_fa, pe.name_fa, pe.name_en, pe.locked, pe.rerolls FROM chat_personas pe JOIN players p ON p.id=pe.player_id
+         WHERE p.telegram_id IS NOT NULL ON CONFLICT DO NOTHING"""
 
 def make_persona(gender, taken, rnd=random):
     pool = MALE if gender == 'm' else FEMALE
@@ -52,25 +57,49 @@ def register_profile(row_hon, first_fa, name_en):
 async def ensure(c):
     if _ready['ok']: return
     for q in DDL: await c.execute(q)
+    try: await c.execute(MIG)
+    except Exception as e: log.warning('mig: %r', e)
     _ready['ok'] = True
 
-async def persona_row(c, pid):
+async def persona_row(c, tg):
     await ensure(c)
-    return await c.fetchrow("SELECT * FROM chat_personas WHERE player_id=$1", pid)
+    return await c.fetchrow("SELECT * FROM chat_personas_tg WHERE tg=$1", tg)
 
 def install_wrapper():
     if getattr(g, '_orig_char_name', None): return
     g._orig_char_name = g.char_name
     async def char_name(c, player_id, username=None):
         if CTX_WS.get():
-            pr = await persona_row(c, player_id)
+            tg = await c.fetchval("SELECT telegram_id FROM players WHERE id=$1", player_id)
+            pr = await persona_row(c, tg) if tg else None
             if not pr: return None
             register_profile(pr['hon'], pr['first_fa'], pr['name_en'])
             return '%s | %s' % (pr['name_fa'], pr['name_en'])
         return await g._orig_char_name(c, player_id, username)
     g.char_name = char_name
 
+async def ws_name(c, tg):
+    """short display name (honorific + first name) if we are in the Westeros chat and tg has a persona"""
+    if not CTX_WS.get(): return None
+    pr = await persona_row(c, tg)
+    if not pr: return None
+    register_profile(pr['hon'], pr['first_fa'], pr['name_en'])
+    return '%s %s' % (pr['hon'], pr['first_fa'])
+
+async def ws_persona(tg):
+    """(in_westeros, character_name_string_or_None) for the voice handler"""
+    if not CTX_WS.get(): return False, None
+    p = await g.pool()
+    async with p.acquire() as c:
+        pr = await persona_row(c, tg)
+    if not pr: return True, None
+    register_profile(pr['hon'], pr['first_fa'], pr['name_en'])
+    return True, '%s | %s' % (pr['name_fa'], pr['name_en'])
+
 async def display(c, tg, fb):
+    x = await ws_name(c, tg)
+    if x: return x
+    if CTX_WS.get(): return fb or 'مهمان'
     r = await c.fetchrow("SELECT id, username FROM players WHERE telegram_id=$1 AND is_active", tg)
     if r:
         ch = await g.char_name(c, r['id'], r['username'])
@@ -113,9 +142,7 @@ def register(r):
         if m.chat.type == 'private' or not await in_ws(m): return await m.reply('این دستور فقط در گپ وستروس است. 🏰')
         p = await g.pool()
         async with p.acquire() as c:
-            pl = await _g2.player_by_tg(c, m.from_user.id)
-            if not pl: return await m.reply('فقط بازیکنان ثبت‌شده می‌توانند هویتِ وستروسی بگیرند.')
-            pr = await persona_row(c, pl['id'])
+            pr = await persona_row(c, m.from_user.id)
         if pr and pr['locked']: return await m.reply('🎭 تو در وستروس «%s» هستی.\n%s' % (html.escape(pr['name_fa']), html.escape(pr['name_en'])), parse_mode='HTML')
         kb = InlineKeyboardBuilder(); kb.button(text='🤴 لرد', callback_data='gcw:g:%s:m' % m.from_user.id); kb.button(text='👸 لیدی', callback_data='gcw:g:%s:f' % m.from_user.id); kb.adjust(2)
         await m.reply('🎭 در وستروس هویتی جدا از بازی داری. لرد باشی یا لیدی؟', reply_markup=kb.as_markup())
@@ -126,27 +153,26 @@ def register(r):
         if q.from_user.id != int(tg): return await q.answer('این دکمه برای تو نیست.', show_alert=True)
         p = await g.pool()
         async with p.acquire() as c:
-            pl = await _g2.player_by_tg(c, q.from_user.id)
-            if not pl: return await q.answer('بازیکن ثبت‌شده نیستی.', show_alert=True)
-            pr = await persona_row(c, pl['id'])
+            me = q.from_user.id
+            pr = await persona_row(c, me)
             if pr and pr['locked']: return await q.answer('هویتت قبلاً قطعی شده.', show_alert=True)
             if act in ('g', 'r'):
-                gender = rest[0] if act == 'g' else pr['gender']
-                if act == 'r' and pr['rerolls'] >= 5: return await q.answer('سقف تعویض نام پر شد.', show_alert=True)
-                taken = {x['name_en'] for x in await c.fetch("SELECT name_en FROM chat_personas")}
+                gender = rest[0] if act == 'g' else (pr['gender'] if pr else 'm')
+                if act == 'r' and pr and pr['rerolls'] >= 5: return await q.answer('سقف تعویض نام پر شد.', show_alert=True)
+                taken = {x['name_en'] for x in await c.fetch("SELECT name_en FROM chat_personas_tg")}
                 np_ = make_persona(gender, taken)
                 if not np_: return await q.answer('نام آزاد نمانده؛ به راوی بگو.', show_alert=True)
-                await c.execute("""INSERT INTO chat_personas(player_id,gender,hon,first_fa,name_fa,name_en,rerolls) VALUES($1,$2,$3,$4,$5,$6,0)
-                                   ON CONFLICT (player_id) DO UPDATE SET gender=$2, hon=$3, first_fa=$4, name_fa=$5, name_en=$6, rerolls=chat_personas.rerolls+1""",
-                                  pl['id'], gender, np_['hon'], np_['first_fa'], np_['name_fa'], np_['name_en'])
-                pr = await persona_row(c, pl['id'])
+                await c.execute("""INSERT INTO chat_personas_tg(tg,gender,hon,first_fa,name_fa,name_en,rerolls) VALUES($1,$2,$3,$4,$5,$6,0)
+                                   ON CONFLICT (tg) DO UPDATE SET gender=$2, hon=$3, first_fa=$4, name_fa=$5, name_en=$6, rerolls=chat_personas_tg.rerolls+1""",
+                                  me, gender, np_['hon'], np_['first_fa'], np_['name_fa'], np_['name_en'])
+                pr = await persona_row(c, me)
                 kb = InlineKeyboardBuilder(); kb.button(text='✅ تأیید (قطعی)', callback_data='gcw:ok:%s' % tg); kb.button(text='🎲 نامِ دیگر', callback_data='gcw:r:%s' % tg); kb.adjust(2)
                 await q.message.edit_text('🎭 هویتِ وستروسیِ تو:\n\n' + shown(pr) + '\n\nدوستش داری؟', reply_markup=kb.as_markup(), parse_mode='HTML')
                 return await q.answer()
             if act == 'ok':
                 if not pr: return await q.answer()
-                await c.execute("UPDATE chat_personas SET locked=TRUE WHERE player_id=$1", pl['id'])
-                await q.message.edit_text('✅ از امروز در وستروس «%s» هستی.\nهویتِ بازی‌ات هرگز در این گپ آشکار نمی‌شود.' % html.escape(pr['name_fa']), parse_mode='HTML')
+                await c.execute("UPDATE chat_personas_tg SET locked=TRUE WHERE tg=$1", me)
+                await q.message.edit_text('✅ از امروز در وستروس «%s» هستی.\nهویتِ بازی‌ات (اگر داشته باشی) هرگز در این گپ آشکار نمی‌شود.' % html.escape(pr['name_fa']), parse_mode='HTML')
                 return await q.answer('ثبت شد')
 
     @r.message(Command('resetpersona'))
@@ -155,9 +181,7 @@ def register(r):
         p = await g.pool()
         async with p.acquire() as c:
             if not await g.is_admin(c, m.from_user.id): return
-            t = await _g2.player_by_tg(c, m.reply_to_message.from_user.id)
-            if not t: return await m.reply('بازیکن نیست.')
-            await ensure(c); await c.execute("DELETE FROM chat_personas WHERE player_id=$1", t['id'])
+            await ensure(c); await c.execute("DELETE FROM chat_personas_tg WHERE tg=$1", m.reply_to_message.from_user.id)
         await m.reply('هویتِ وستروسی‌اش پاک شد؛ می‌تواند دوباره /character بزند.')
 
     @r.message(Command('title'))
