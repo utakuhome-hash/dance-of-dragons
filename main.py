@@ -3503,6 +3503,38 @@ async def _auto_register_player(conn, telegram_id, tu):
            FROM players p LEFT JOIN houses h ON h.id = p.house_id WHERE p.telegram_id = $1""", telegram_id)
 
 
+# DODV25
+import re as _re25
+_T25 = ('lord', 'lady', 'ser', 'king', 'queen', 'prince', 'princess', 'maester', 'septon', 'septa', 'maegor', 'the')
+def _key25(name):
+    n = str(name or '')
+    e = n.split('|')[-1].strip() if '|' in n else n.strip()
+    if not _re25.search(r'[A-Za-z]', e) or _re25.search(r'[\u0600-\u06FF]', e): return None
+    w = [x for x in _re25.sub(r'[^a-z ]', ' ', e.lower()).split() if x]
+    while len(w) > 1 and w[0] in _T25: w = w[1:]
+    return ' '.join(w) or None
+def _dedupe25(rows):
+    groups, order = {}, []
+    for r in rows:
+        k = _key25(r['character_name']) or ('id%s' % r['id'])
+        if k not in groups: groups[k] = []; order.append(k)
+        groups[k].append(r)
+    out = []
+    for k in order:
+        g = groups[k]
+        if any(x['owner_player_id'] is not None for x in g): continue
+        def sc(x):
+            nm = str(x['character_name'] or '')
+            return ((4 if 'هنوز توسط مدیر بازی ثبت نشده' not in str(x['biography'] or '') else 0)
+                    + (2 if _re25.search(r'[\u0600-\u06FF]', nm) else 0) + (1 if '|' in nm else 0) + (2 if x['exact'] else 0))
+        best = max(g, key=sc)
+        item = dict(best)
+        if not _re25.search(r'[\u0600-\u06FF]', str(item['character_name'] or '')):
+            fa = [x for x in g if _re25.search(r'[\u0600-\u06FF]', str(x['character_name'] or ''))]
+            if fa: item['character_name'] = fa[0]['character_name']
+        out.append(item)
+    return out
+
 async def join_options_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -3512,10 +3544,12 @@ async def join_options_handler(request):
     async with request.app["db"].acquire() as conn:
         await _ensure_join_tables(conn)
         rows = await conn.fetch(
-            """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age, cp.biography, h.id AS house_id, h.name AS house_name, h.castle,
+            """SELECT DISTINCT ON (cp.id) cp.id, cp.character_name, cp.title, cp.gender, cp.age, cp.biography, cp.owner_player_id,
+                      (h.name = cp.house) AS exact, h.id AS house_id, h.name AS house_name, h.castle,
                       (SELECT COUNT(*) FROM join_requests jr WHERE jr.character_id = cp.id AND jr.status = 'pending') AS pending
-               FROM character_profiles cp JOIN houses h ON h.name = cp.house
-               WHERE cp.owner_player_id IS NULL ORDER BY h.id, cp.id""")
+               FROM character_profiles cp JOIN houses h ON (h.name = cp.house OR h.castle = cp.house)
+               ORDER BY cp.id, (h.name = cp.house) DESC, h.id""")
+        rows = sorted(_dedupe25(rows), key=lambda x: (x["house_id"], x["id"]))  # DODV25
         krows = await conn.fetch(
             """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age,
                       (SELECT COUNT(*) FROM join_requests jr WHERE jr.character_id = cp.id AND jr.status = 'pending') AS pending
