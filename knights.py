@@ -89,6 +89,41 @@ def sig_buffs(name, level, honor):
     m = scale(level, rank_idx(honor or 0))
     return {k: round(v * m, 4) for k, v in signature(name)['buffs'].items()}
 
+MISSIONS = {
+ 'easy': [
+  ('escort', 'اسکورتِ کاروان', 'کاروانی از بازرگانان باید از جاده‌ی پادشاه عبور کند.', 'کاروان سالم به مقصد رسید و بازرگانان تو را دعا کردند.', 'مه غلیظ بود و کاروان کند پیش رفت؛ پاداش کمی گرفتی.'),
+  ('patrol', 'گشتِ جاده‌ی پادشاه', 'نگهبانانِ جاده نیاز به شمشیری آزموده دارند.', 'جاده امن شد و روستاییان نفس راحتی کشیدند.', 'جاده شلوغ بود و رد کسی را نگرفتی.'),
+  ('gate', 'نگهبانیِ دروازه', 'یک شبِ طولانی پشتِ دروازه‌ی قلعه.', 'تا سپیده بیدار ماندی و نفوذی را گرفتی.', 'چشمانت سنگین شد و یک شب بی‌حاصل گذشت.'),
+  ('squires', 'تمرینِ اسکوایرها', 'جوانان مشتاقِ یادگرفتنِ شمشیر هستند.', 'شاگردانت با تو بالیدند و نامت بر سر زبان‌ها افتاد.', 'اسکوایرها بی‌انضباط بودند و روز هدر رفت.'),
+ ],
+ 'medium': [
+  ('bandits', 'شکارِ راهزنان', 'گروهی راهزن در جنگل کمین کرده‌اند.', 'راهزنان را پراکنده کردی و غنیمت را بازگرداندی.', 'راهزنان در تاریکی گریختند و تو را فریب دادند.'),
+  ('courier', 'نامه‌ی مُهرشده', 'نامه‌ای محرمانه باید پیش از غروب به قلعه‌ی دوردست برسد.', 'نامه به دست درست رسید و پاداشی دریافت کردی.', 'باران جاده را بست و نامه دیر رسید.'),
+  ('village', 'تورنمنتِ دهکده', 'جشنواره‌ای در دهکده برگزار می‌شود و مردم قهرمانی می‌خواهند.', 'جام را بردی و مردم نامت را فریاد زدند.', 'در دور آخر یک نیزه‌دار گمنام تو را از اسب انداخت.'),
+  ('towers', 'بازرسیِ برج‌های مرزی', 'برج‌های دیده‌بانیِ مرز نیاز به بازدید دارند.', 'کمبودها را گزارش کردی و مرز محکم‌تر شد.', 'طوفان راه را بست و بازرسی ناقص ماند.'),
+ ],
+ 'hard': [
+  ('beast', 'شکارِ گرازِ خون‌خوار', 'جانوری هولناک روستاها را ویران می‌کند.', 'جانور را از پا درآوردی و دندانش را غنیمت گرفتی.', 'زخمی شدی و جانور در بیشه گریخت.'),
+  ('rescue', 'نجاتِ گروگان', 'خانواده‌ای از اشراف به دست یاغیان افتاده‌اند.', 'گروگان‌ها را آزاد کردی و اشراف مدیونت شدند.', 'یاغیان جا عوض کردند و رد گروگان‌ها گم شد.'),
+  ('champion', 'دوئل با قهرمانِ یاغی', 'مردی خود را شکست‌ناپذیر می‌خواند و همه را به نبرد دعوت می‌کند.', 'او را به خاک انداختی و قهرمانیِ دروغینش را برچیدی.', 'او آن روز سریع‌تر بود؛ با غرور زخمی بازگشتی.'),
+  ('scout', 'شناساییِ اردوگاهِ دشمن', 'باید بی‌صدا به اردوگاهِ دشمن نزدیک شوی.', 'شمار و موقعیتِ لشکر را دقیق آوردی و لرد تحسینت کرد.', 'گشتی تو را دید و ناگزیر عقب نشستی.'),
+ ],
+}
+REWARD = {'easy': (2, 80, 0.85), 'medium': (4, 160, 0.65), 'hard': (7, 300, 0.45)}
+DIFF_FA = {'easy': 'آسان', 'medium': 'متوسط', 'hard': 'دشوار'}
+import random as _rnd, datetime as _dt
+
+def todays(day):
+    n = day.toordinal(); out = []
+    for d in ('easy', 'medium', 'hard'):
+        L = MISSIONS[d]; m = L[(n * 7 + len(out) * 3) % len(L)]
+        out.append({'key': m[0], 'diff': d, 'title': m[1], 'desc': m[2], 'win': m[3], 'lose': m[4]})
+    return out
+
+def chance(diff, level, honor):
+    base = REWARD[diff][2]
+    return min(0.95, round(base + 0.04 * int(level or 0) + 0.03 * rank_idx(honor or 0), 3))
+
 def merge(into, add):
     for k, v in add.items(): into[k] = round(into.get(k, 0) + v, 4)
 
@@ -101,6 +136,8 @@ DDL = ["""CREATE TABLE IF NOT EXISTS knight_profiles(player_id BIGINT PRIMARY KE
        """CREATE TABLE IF NOT EXISTS knight_contracts(id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, lord_player_id BIGINT NOT NULL,
           knight_player_id BIGINT NOT NULL, weeks INT NOT NULL, wage BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
           started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), ends_at TIMESTAMPTZ NOT NULL)""",
+       """CREATE TABLE IF NOT EXISTS knight_missions_done(player_id BIGINT NOT NULL, day DATE NOT NULL, mission_key TEXT NOT NULL,
+          success BOOLEAN NOT NULL, honor INT NOT NULL DEFAULT 0, coins BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(player_id, day, mission_key))""",
        "CREATE INDEX IF NOT EXISTS knight_contracts_idx ON knight_contracts(status, house_id, knight_player_id)"]
 
 async def ensure(conn):
@@ -285,6 +322,78 @@ def add_routes(app, M):
             else: await conn.execute("UPDATE knight_profiles SET available=TRUE WHERE player_id=$1", c['knight_player_id'])
         return ok({'ok': True})
 
+    async def tehran_day(conn):
+        return await conn.fetchval("SELECT (NOW() AT TIME ZONE 'Asia/Tehran')::date")
+
+    async def missions_list(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            kp = await kprofile(conn, p['id']); day = await tehran_day(conn)
+            done = {r['mission_key']: r for r in await conn.fetch("SELECT * FROM knight_missions_done WHERE player_id=$1 AND day=$2", p['id'], day)}
+        out = []
+        for m in todays(day):
+            h, c, _b = REWARD[m['diff']]; d = done.get(m['key'])
+            out.append({'key': m['key'], 'title': m['title'], 'desc': m['desc'], 'diff': DIFF_FA[m['diff']], 'diff_key': m['diff'], 'honor': h, 'coins': c,
+                        'chance': int(round(100 * chance(m['diff'], kp['spec_level'], kp['honor']))),
+                        'done': bool(d), 'success': (bool(d['success']) if d else None), 'text': ((m['win'] if d['success'] else m['lose']) if d else None)})
+        return ok({'ok': True, 'missions': out})
+
+    async def mission_go(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try: key = str((await request.json()).get('key'))
+        except Exception: return err('invalid_request', 400)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            day = await tehran_day(conn)
+            m = next((x for x in todays(day) if x['key'] == key), None)
+            if not m: return err('mission_not_today', 404)
+            async with conn.transaction():
+                kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", p['id'])
+                if not kp: kp = await kprofile(conn, p['id'])
+                if await conn.fetchval("SELECT 1 FROM knight_missions_done WHERE player_id=$1 AND day=$2 AND mission_key=$3", p['id'], day, key):
+                    return err('already_done', 409)
+                h, c, _b = REWARD[m['diff']]
+                win = _rnd.random() < chance(m['diff'], kp['spec_level'], kp['honor'])
+                serving = await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", p['id'])
+                gh = h if win else 0
+                gc = (int(c * (1.2 if serving else 1.0)) if win else 20)
+                await conn.execute("INSERT INTO knight_missions_done(player_id, day, mission_key, success, honor, coins) VALUES($1,$2,$3,$4,$5,$6)", p['id'], day, key, win, gh, gc)
+                await conn.execute("UPDATE knight_profiles SET honor=honor+$2, coins=coins+$3 WHERE player_id=$1", p['id'], gh, gc)
+        return ok({'ok': True, 'success': win, 'text': m['win'] if win else m['lose'], 'honor': gh, 'coins': gc})
+
+    async def renew(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try:
+            d = await request.json(); cid = int(d.get('contract_id')); weeks = int(d.get('weeks'))
+        except Exception: return err('invalid_request', 400)
+        if weeks < 1 or weeks > 8: return err('invalid_weeks', 400)
+        tgt = None
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn); await settle(conn)
+            async with conn.transaction():
+                c = await conn.fetchrow("SELECT * FROM knight_contracts WHERE id=$1 AND status='active' AND ends_at > NOW() FOR UPDATE", cid)
+                if not c: return err('contract_not_found', 404)
+                if int(c['house_id']) != int(p.get('house_id') or 0): return err('forbidden', 403)
+                if int(c['weeks']) + weeks > 16: return err('contract_too_long', 409)
+                kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", c['knight_player_id'])
+                cost = int(round(int(kp['ask_coins']) * weeks * 0.9))
+                e = await debit(conn, p['house_id'], cost)
+                if e: return err(e, 409)
+                await conn.execute("UPDATE knight_profiles SET coins=coins+$2, honor=honor+$3 WHERE player_id=$1", c['knight_player_id'], cost, 5 * weeks)
+                await conn.execute("UPDATE knight_contracts SET weeks=weeks+$2, wage=wage+$3, ends_at=ends_at + make_interval(days => $4) WHERE id=$1", cid, weeks, cost, 7 * weeks)
+                tgt = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", c['knight_player_id'])
+        try:
+            bot = getattr(M, 'bot', None)
+            if bot and tgt: await bot.send_message(int(tgt), '🔁 خاندان %s قرارداد تو را %d هفته تمدید کرد (+%d افتخار وفاداری).' % (p.get('house_name') or '', weeks, 5 * weeks))
+        except Exception as ex: log.info('notify: %r', ex)
+        return ok({'ok': True, 'cost': cost})
+
     async def dismiss(request): return await end(request, 'lord')
     async def leave(request): return await end(request, 'knight')
 
@@ -295,3 +404,6 @@ def add_routes(app, M):
     app.router.add_post('/api/knights/hire', hire)
     app.router.add_post('/api/knights/dismiss', dismiss)
     app.router.add_post('/api/knights/leave', leave)
+    app.router.add_get('/api/knights/missions', missions_list)
+    app.router.add_post('/api/knights/mission', mission_go)
+    app.router.add_post('/api/knights/renew', renew)
