@@ -34,6 +34,48 @@ def spec_buffs(spec, level, honor):
     m = scale(level, rank_idx(honor or 0))
     return {k: round(v * m, 4) for k, v in s['buffs'].items()}
 
+import re as _re, zlib as _zlib
+POOL = ['army_attack', 'army_defense', 'wall_strength', 'training_speed', 'army_upkeep', 'build_cost', 'trade_profit', 'exchange_cost']
+NEG = {'army_upkeep', 'build_cost', 'exchange_cost'}
+CURATED = [
+ ('barristan', 'بریستانِ دلاور', '🦁', {'army_defense': 0.04, 'army_upkeep': -0.02}),
+ ('jaime', 'شمشیرِ طلایی', '🗡️', {'army_attack': 0.04, 'training_speed': 0.02}),
+ ('dunk', 'دانکِ بلندقامت', '🛡️', {'wall_strength': 0.04, 'army_upkeep': -0.02}),
+ ('duncan', 'دانکِ بلندقامت', '🛡️', {'wall_strength': 0.04, 'army_upkeep': -0.02}),
+ ('dayne', 'شمشیرِ سپیده‌دم', '🌅', {'army_attack': 0.05, 'army_defense': 0.02}),
+ ('brienne', 'بانوی تارث', '💪', {'army_defense': 0.04, 'wall_strength': 0.02}),
+ ('loras', 'شوالیه‌ی گل‌ها', '🌹', {'training_speed': 0.04, 'trade_profit': 0.02}),
+ ('beric', 'برق‌آسا', '⚡', {'army_defense': 0.03, 'training_speed': 0.03}),
+ ('criston', 'سازنده‌ی پادشاه', '👑', {'army_attack': 0.03, 'training_speed': 0.03}),
+ ('cargyll', 'سایه‌ی گارد شاهی', '🛡️', {'army_defense': 0.04, 'wall_strength': 0.02}),
+ ('marbrand', 'شمشیرِ ماربرند', '⚔️', {'army_attack': 0.03, 'build_cost': -0.02}),
+ ('royce', 'سپرِ وِیل', '🛡️', {'wall_strength': 0.04, 'army_defense': 0.02}),
+ ('darklyn', 'نگهبانِ دَسکندیل', '🏰', {'wall_strength': 0.03, 'army_upkeep': -0.03}),
+ ('westerling', 'نگهبانِ قدیمی', '🕯️', {'army_defense': 0.03, 'army_upkeep': -0.02}),
+ ('hightower', 'شوالیه‌ی برجِ بلند', '🗼', {'army_attack': 0.03, 'trade_profit': 0.03}),
+ ('redwyne', 'سردارِ رِدواین', '⚓', {'exchange_cost': -0.03, 'trade_profit': 0.03}),
+ ('strong', 'دستِ نیرومند', '✊', {'army_attack': 0.03, 'build_cost': -0.03}),
+ ('clegane', 'سگِ شکاری', '🐕', {'army_attack': 0.05, 'training_speed': 0.01}),
+ ('white', 'سپیدِ وفادار', '⚪', {'army_upkeep': -0.03, 'army_defense': 0.03}),
+]
+EPI = ['نگهبانِ سوگند', 'سپرِ وفادار', 'شمشیرِ خاموش', 'سوارِ شب', 'پرچمدارِ دلیر', 'نگهبانِ دروازه', 'شکارچیِ مرزها', 'پاسدارِ راه', 'تیغِ سپیده', 'محافظِ کاروان', 'دلاورِ میدان', 'نگهبانِ شب']
+ICO = ['⚔️', '🛡️', '🐎', '🗡️', '🏹', '🦅', '🐺', '🦌', '🔥', '🌙']
+def _ekey(name):
+    n = str(name or ''); e = n.split('|')[-1] if '|' in n else n
+    return ' '.join(_re.sub(r'[^a-z ]', ' ', e.lower()).split())
+def signature(name):
+    key = _ekey(name) or str(name or '')
+    for sub, epi, ico, b in CURATED:
+        if sub in key: return {'epithet': epi, 'icon': ico, 'buffs': dict(b)}
+    h = _zlib.crc32(key.encode('utf8'))
+    a = POOL[h % len(POOL)]; b = POOL[(h // 8 % (len(POOL) - 1) + 1 + POOL.index(a)) % len(POOL)]
+    mag = lambda x, s: -s if x in NEG else s
+    return {'epithet': EPI[(h // 64) % len(EPI)], 'icon': ICO[(h // 1024) % len(ICO)],
+            'buffs': {a: mag(a, 0.02 + 0.01 * ((h // 3) % 3)), b: mag(b, 0.02 + 0.01 * ((h // 7) % 2))}}
+def sig_buffs(name, level, honor):
+    m = scale(level, rank_idx(honor or 0))
+    return {k: round(v * m, 4) for k, v in signature(name)['buffs'].items()}
+
 def merge(into, add):
     for k, v in add.items(): into[k] = round(into.get(k, 0) + v, 4)
 
@@ -56,15 +98,16 @@ async def ensure(conn):
 async def settle(conn):
     rows = await conn.fetch("UPDATE knight_contracts SET status='ended' WHERE status='active' AND ends_at <= NOW() RETURNING knight_player_id, weeks")
     for r in rows:
-        await conn.execute("UPDATE knight_profiles SET honor = honor + $2, available = (specialty IS NOT NULL) WHERE player_id=$1", r['knight_player_id'], 10 * int(r['weeks']))
+        await conn.execute("UPDATE knight_profiles SET honor = honor + $2, available = TRUE WHERE player_id=$1", r['knight_player_id'], 10 * int(r['weeks']))
     return len(rows)
 
 async def house_buffs(conn, house_id):
     await ensure(conn); await settle(conn)
-    rows = await conn.fetch("""SELECT kp.specialty, kp.spec_level, kp.honor FROM knight_contracts c JOIN knight_profiles kp ON kp.player_id=c.knight_player_id
+    rows = await conn.fetch("""SELECT kp.spec_level, kp.honor, cp.character_name FROM knight_contracts c JOIN knight_profiles kp ON kp.player_id=c.knight_player_id
+                               LEFT JOIN character_profiles cp ON cp.owner_player_id=c.knight_player_id AND cp.house='شوالیه‌ها'
                                WHERE c.status='active' AND c.ends_at > NOW() AND c.house_id=$1""", int(house_id))
     tot = {}
-    for r in rows: merge(tot, spec_buffs(r['specialty'], r['spec_level'], r['honor']))
+    for r in rows: merge(tot, sig_buffs(r['character_name'], r['spec_level'], r['honor']))
     return cap(tot)
 
 def fa_buffs(b):
@@ -83,16 +126,15 @@ def add_routes(app, M):
         return await conn.fetchrow("SELECT id, character_name, gender FROM character_profiles WHERE owner_player_id=$1 AND house=$2 LIMIT 1", pid, KNIGHT_HOUSE)
 
     async def kprofile(conn, pid):
-        await conn.execute("INSERT INTO knight_profiles(player_id) VALUES($1) ON CONFLICT DO NOTHING", pid)
+        await conn.execute("INSERT INTO knight_profiles(player_id, available) VALUES($1, FALSE) ON CONFLICT DO NOTHING", pid)
         return await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1", pid)
 
     def pub(kp, name):
-        h = int(kp['honor']); r = rank_idx(h)
+        h = int(kp['honor']); r = rank_idx(h); sg = signature(name)
         nxt = RANKS[r + 1][0] if r + 1 < len(RANKS) else None
-        return {'player_id': int(kp['player_id']), 'name': name, 'specialty': kp['specialty'], 'spec_label': (SPECS.get(kp['specialty']) or {}).get('label'),
-                'icon': (SPECS.get(kp['specialty']) or {}).get('icon', '🛡️'), 'level': int(kp['spec_level']), 'honor': h, 'rank': r, 'rank_name': RANKS[r][1],
-                'next_honor': nxt, 'ask': int(kp['ask_coins']), 'available': bool(kp['available']), 'blurb': kp['blurb'] or '',
-                'buffs': fa_buffs(spec_buffs(kp['specialty'], kp['spec_level'], h))}
+        return {'player_id': int(kp['player_id']), 'name': name, 'epithet': sg['epithet'], 'icon': sg['icon'], 'level': int(kp['spec_level']), 'honor': h,
+                'rank': r, 'rank_name': RANKS[r][1], 'next_honor': nxt, 'ask': int(kp['ask_coins']), 'available': bool(kp['available']), 'blurb': kp['blurb'] or '',
+                'buffs': fa_buffs(sig_buffs(name, kp['spec_level'], h)), 'base_buffs': fa_buffs(sg['buffs'])}
 
     async def me(request):
         p = await auth(request)
@@ -100,8 +142,7 @@ def add_routes(app, M):
         async with request.app['db'].acquire() as conn:
             await ensure(conn); await settle(conn)
             kc = await knight_char(conn, p['id'])
-            out = {'ok': True, 'specs': {k: {'label': v['label'], 'icon': v['icon'], 'buffs': fa_buffs(v['buffs'])} for k, v in SPECS.items()},
-                   'ranks': [{'honor': a, 'name': b} for a, b in RANKS], 'max_per_house': MAX_PER_HOUSE, 'max_level': MAX_LEVEL}
+            out = {'ok': True, 'ranks': [{'honor': a, 'name': b} for a, b in RANKS], 'max_per_house': MAX_PER_HOUSE, 'max_level': MAX_LEVEL}
             if kc:
                 kp = await kprofile(conn, p['id'])
                 d = pub(kp, kc['character_name']); d['coins'] = int(kp['coins']); d['upgrade_cost'] = 300 * (int(kp['spec_level']) + 1) if kp['spec_level'] < MAX_LEVEL else None
@@ -131,7 +172,7 @@ def add_routes(app, M):
             await ensure(conn); await settle(conn)
             rows = await conn.fetch("""SELECT kp.*, cp.character_name FROM knight_profiles kp
                 JOIN character_profiles cp ON cp.owner_player_id=kp.player_id AND cp.house=$1
-                WHERE kp.available AND kp.specialty IS NOT NULL
+                WHERE kp.available
                   AND NOT EXISTS (SELECT 1 FROM knight_contracts c WHERE c.knight_player_id=kp.player_id AND c.status='active' AND c.ends_at > NOW())
                 ORDER BY kp.honor DESC LIMIT 60""", KNIGHT_HOUSE)
             hall = await conn.fetch("""SELECT kp.*, cp.character_name FROM knight_profiles kp
@@ -147,15 +188,12 @@ def add_routes(app, M):
             await ensure(conn)
             if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
             kp = await kprofile(conn, p['id'])
-            spec = d.get('specialty', kp['specialty'])
-            if spec is not None and spec not in SPECS: return err('invalid_specialty', 400)
             try: ask = int(d.get('ask_coins', kp['ask_coins']))
             except Exception: return err('invalid_request', 400)
             ask = max(50, min(5000, ask)); blurb = str(d.get('blurb', kp['blurb'] or ''))[:160]
             av = bool(d.get('available', kp['available']))
-            if av and not spec: return err('choose_specialty_first', 409)
             busy = await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", p['id'])
-            await conn.execute("UPDATE knight_profiles SET specialty=$2, ask_coins=$3, blurb=$4, available=$5 WHERE player_id=$1", p['id'], spec, ask, blurb, (av and not busy))
+            await conn.execute("UPDATE knight_profiles SET ask_coins=$2, blurb=$3, available=$4 WHERE player_id=$1", p['id'], ask, blurb, (av and not busy))
         return ok({'ok': True})
 
     async def upgrade(request):
@@ -166,7 +204,7 @@ def add_routes(app, M):
             if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
             async with conn.transaction():
                 kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", p['id'])
-                if not kp or not kp['specialty']: return err('choose_specialty_first', 409)
+                if not kp: return err('not_a_knight', 403)
                 if kp['spec_level'] >= MAX_LEVEL: return err('max_level', 409)
                 cost = 300 * (int(kp['spec_level']) + 1)
                 if int(kp['coins']) < cost: return err('not_enough_coins', 409)
@@ -200,7 +238,7 @@ def add_routes(app, M):
             if await knight_char(conn, p['id']): return err('knights_cannot_hire', 403)
             async with conn.transaction():
                 kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", kid)
-                if not kp or not kp['available'] or not kp['specialty']: return err('knight_unavailable', 409)
+                if not kp or not kp['available']: return err('knight_unavailable', 409)
                 if await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", kid):
                     return err('knight_busy', 409)
                 n = await conn.fetchval("SELECT COUNT(*) FROM knight_contracts WHERE house_id=$1 AND status='active' AND ends_at > NOW()", int(p['house_id']))
@@ -230,8 +268,8 @@ def add_routes(app, M):
             if by == 'lord' and int(c['house_id']) != int(p.get('house_id') or 0): return err('forbidden', 403)
             if by == 'knight' and int(c['knight_player_id']) != int(p['id']): return err('forbidden', 403)
             await conn.execute("UPDATE knight_contracts SET status=$2 WHERE id=$1", cid, 'dismissed' if by == 'lord' else 'left')
-            if by == 'knight': await conn.execute("UPDATE knight_profiles SET honor=GREATEST(0, honor-10), available=(specialty IS NOT NULL) WHERE player_id=$1", c['knight_player_id'])
-            else: await conn.execute("UPDATE knight_profiles SET available=(specialty IS NOT NULL) WHERE player_id=$1", c['knight_player_id'])
+            if by == 'knight': await conn.execute("UPDATE knight_profiles SET honor=GREATEST(0, honor-10), available=TRUE WHERE player_id=$1", c['knight_player_id'])
+            else: await conn.execute("UPDATE knight_profiles SET available=TRUE WHERE player_id=$1", c['knight_player_id'])
         return ok({'ok': True})
 
     async def dismiss(request): return await end(request, 'lord')
