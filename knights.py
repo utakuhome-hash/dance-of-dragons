@@ -38,6 +38,19 @@ import re as _re, zlib as _zlib
 POOL = ['army_attack', 'army_defense', 'wall_strength', 'training_speed', 'army_upkeep', 'build_cost', 'trade_profit', 'exchange_cost']
 NEG = {'army_upkeep', 'build_cost', 'exchange_cost'}
 CURATED = [
+ ('criston', 'سازنده‌ی پادشاه', '👑', {'army_attack': 0.04, 'army_defense': 0.02}),
+ ('harwin', 'شکسته‌استخوان', '🦴', {'army_attack': 0.04, 'army_upkeep': -0.02}),
+ ('lyonel', 'دستِ شاه', '✊', {'army_defense': 0.03, 'build_cost': -0.03}),
+ ('gwayne', 'نیزه‌ی هایتاور', '🗼', {'army_attack': 0.04, 'trade_profit': 0.02}),
+ ('hobert', 'سنگین‌وزنِ اولدتاون', '🏛️', {'army_defense': 0.03, 'wall_strength': 0.03}),
+ ('erryk', 'سایه‌ی سفید', '🕊️', {'army_defense': 0.04, 'wall_strength': 0.02}),
+ ('arryk', 'سایه‌ی سیاه', '🖤', {'army_attack': 0.04, 'army_defense': 0.02}),
+ ('rickard thorne', 'نگهبانِ استوار', '🛡️', {'army_defense': 0.03, 'training_speed': 0.02}),
+ ('luthor', 'لارجنتِ بی‌باک', '⚔️', {'army_attack': 0.03, 'army_defense': 0.03}),
+ ('alfred broome', 'برومِ مکار', '🐍', {'exchange_cost': -0.03, 'trade_profit': 0.02}),
+ ('lonmouth', 'خوش‌لباسِ دربار', '🎭', {'trade_profit': 0.03, 'training_speed': 0.02}),
+ ('roderick', 'بلندقامتِ شمال', '❄️', {'wall_strength': 0.04, 'army_defense': 0.03}),
+ ('marston', 'مارستونِ وفادار', '🏹', {'training_speed': 0.03, 'army_upkeep': -0.02}),
  ('barristan', 'بریستانِ دلاور', '🦁', {'army_defense': 0.04, 'army_upkeep': -0.02}),
  ('jaime', 'شمشیرِ طلایی', '🗡️', {'army_attack': 0.04, 'training_speed': 0.02}),
  ('dunk', 'دانکِ بلندقامت', '🛡️', {'wall_strength': 0.04, 'army_upkeep': -0.02}),
