@@ -63,6 +63,11 @@ def add_routes(app, require_super_admin, base_dir):
         _ex.add_routes(app, require_super_admin)
     except Exception:
         log.exception('extras routes failed')
+    try:
+        import joinpm as _jp  # DODV30
+        _jp.add_routes(app, require_super_admin)
+    except Exception:
+        log.exception('joinpm failed')
     app.router.add_get('/admin', page)
     app.router.add_get('/admin.html', page)
     app.router.add_get('/api/admin/chats', chats)

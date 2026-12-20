@@ -1686,6 +1686,14 @@ function load(){box.textContent='';box.appendChild(el('div','color:#aa9a7c;paddi
  j.items.forEach(function(it){
   var c=el('div','background:#1d1712;border:1px solid #4a3d2e;border-radius:10px;padding:10px;margin:8px 0;color:#f1e6cf;font:13px/2 Tahoma');
   c.appendChild(el('div','font-weight:bold;color:#f0cd7c','👤 '+it.username+(it.telegram_id?' ('+it.telegram_id+')':'')));
+ var pmRow=el('div','display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0');
+ if(it.telegram_id){var pmb=el('button',BTN2,'💬 پیام در تلگرام'),unm=el('span','color:#9fc4e8;font:12px Tahoma','');
+  var tgid=String(it.telegram_id);
+  call('GET','/api/admin/tg-info/'+tgid).then(function(r){if(r&&r.ok){unm.textContent=(r.username?'@'+r.username:'')+(r.name?' · '+r.name:'');pmb.dataset.u=r.username||''}}).catch(function(){});
+  pmb.onclick=function(){var u=pmb.dataset.u;var W=window.Telegram&&Telegram.WebApp;
+   if(u){if(W&&W.openTelegramLink)W.openTelegramLink('https://t.me/'+u);else window.open('https://t.me/'+u,'_blank');return}
+   pmb.disabled=true;call('POST','/api/admin/tg-pm/'+tgid).then(function(r){pmb.disabled=false;alert(r&&r.ok?'لینک پیوی در چت ربات برایت فرستاده شد؛ ربات را باز کن و روی نامش بزن.':'ارسال ناموفق بود. آیدی: '+tgid)})};
+  pmRow.appendChild(pmb);pmRow.appendChild(unm);c.appendChild(pmRow)}
   c.appendChild(el('div',null,'خاندان: '+(it.house||'؟')));
   c.appendChild(el('div',null,'درخواست: '+(it.character_name||'؟')+(it.competitors>1?' — '+it.competitors+' نفر برای همین کرکتر':'')+(it.taken?' — (قبلا داده شده)':'')));
   var sel=el('select','width:100%;margin:6px 0;padding:8px;border-radius:8px;background:#120e0b;color:#f1e6cf;border:1px solid #6b5636;font:13px Tahoma');
