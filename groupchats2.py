@@ -501,3 +501,6 @@ def register(r):
 
     import music as _mus  # DODV21
     _mus.register(r)
+
+    import extras as _ex  # DODV27
+    _ex.register(r)

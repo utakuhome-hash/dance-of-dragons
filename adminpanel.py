@@ -58,6 +58,11 @@ def add_routes(app, require_super_admin, base_dir):
         _ar.add_routes(app, require_super_admin)
     except Exception:
         log.exception('adminrelease failed')
+    try:
+        import extras as _ex  # DODV27
+        _ex.add_routes(app, require_super_admin)
+    except Exception:
+        log.exception('extras routes failed')
     app.router.add_get('/admin', page)
     app.router.add_get('/admin.html', page)
     app.router.add_get('/api/admin/chats', chats)

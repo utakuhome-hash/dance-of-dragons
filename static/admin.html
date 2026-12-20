@@ -126,6 +126,12 @@ nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;b
   <h2>🗣 شایعه‌ها</h2><div id="rumList" class="card"></div>
 </section>
 
+<section id="s-ch" class="sec">
+  <h2>🎭 کرکترها</h2>
+  <div class="row"><input id="chQ" placeholder="جستجوی نام کرکتر…" onkeydown="if(event.key==='Enter')loadChars()"><button class="btn" onclick="loadChars()">🔍</button></div>
+  <div id="chList" style="margin-top:12px"></div>
+</section>
+
 <section id="s-tools" class="sec">
   <h2>🛠 ابزار</h2>
   <div class="card warn"><div class="name">🚪 خالی‌کردن خاندان و کرکتر</div><div class="sub">همهٔ بازیکن‌ها (جز ادمین‌ها) از خاندان و قلعه و کرکترشان بیرون می‌آیند؛ حساب‌هایشان می‌ماند. پشتیبان گرفته می‌شود و با «برگرداندن» دوباره درمی‌آید.</div><div class="row" style="margin-top:10px"><button class="btn red sm" onclick="rel('release-all')">خالی کن</button><button class="btn sec2 sm" onclick="rel('release-undo')">↩️ برگرداندن آخرین خالی‌سازی</button></div></div>
@@ -144,7 +150,7 @@ nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;b
   <button data-t="mil"><i>⚔️</i>ارتش</button>
   <button data-t="req"><i>📥</i>درخواست‌ها<span class="dot" id="reqDot" style="display:none"></span></button>
   <button data-t="chat"><i>💬</i>گپ‌ها</button>
-  <button data-t="tools"><i>🛠</i>ابزار</button>
+  <button data-t="ch"><i>🎭</i>کرکترها</button><button data-t="tools"><i>🛠</i>ابزار</button>
 </nav>
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet"></div></div>
@@ -177,7 +183,23 @@ async function login(){
   }
   return false}
 
-var LOAD={home:loadHome,pl:function(){loadPlayers(PL_PAGE)},ho:loadHouses,mil:loadMil,req:loadReq,chat:loadChat};
+var CH_F='all';
+function chF(f){CH_F=f;loadChars()}
+async function chAct(id,a,v){try{await api('/api/admin/chars/'+id,'POST',{action:a,value:v});toast('انجام شد');loadChars()}catch(e){toast(e.message,true)}}
+function chAsk(id,a,t,d){var v=prompt(t,d||'');if(v&&v.trim())chAct(id,a,v.trim())}
+async function loadChars(){
+  var q=encodeURIComponent(($('chQ')||{}).value||'');
+  try{var j=await api('/api/admin/chars?f='+CH_F+'&q='+q);
+    var fl=[['all','همه'],['free','آزاد'],['owned','صاحب‌دار'],['dup','تکراری'],['hidden','مخفی']].map(function(x){return '<button class="btn sm '+(CH_F===x[0]?'':'sec2')+'" onclick="chF(\''+x[0]+'\')">'+x[1]+'</button>'}).join(' ');
+    $('chList').innerHTML='<div class="row" style="margin-bottom:10px;flex-wrap:wrap">'+fl+'</div><div class="sub" style="margin-bottom:8px">'+j.total+' کرکتر'+(j.total>150?' (۱۵۰ تای اول)':'')+'</div>'+
+    j.chars.map(function(x){return '<div class="card"><div class="name">'+esc(x.name)+(x.dup?' ⚠️':'')+'</div><div class="row" style="margin-top:6px"><span class="chip">'+esc(x.house||'—')+'</span><span class="chip g">'+(x.gender==='female'?'♀ زن':x.gender==='male'?'♂ مرد':'؟')+'</span><span class="chip '+(x.owner?'r':'ok')+'">'+(x.owner?esc(x.owner):'آزاد')+'</span></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+(x.owner?'<button class="btn sm sec2" onclick="chAct('+x.id+',\'free\')">آزاد کن</button>':'<button class="btn sm sec2" onclick="chAct('+x.id+',\'hide\')">مخفی</button>')+
+    '<button class="btn sm sec2" onclick="chAsk('+x.id+',\'house\',\'نام خاندان (یا شوالیه‌ها)\')">خاندان</button>'+
+    '<button class="btn sm sec2" onclick="chAct('+x.id+',\'gender\',\''+(x.gender==='female'?'male':'female')+'\')">جنسیت</button>'+
+    '<button class="btn sm sec2" onclick="chAsk('+x.id+',\'rename\',\'نام جدید\',this&&\'\')">نام</button></div></div>'}).join('')
+  }catch(e){toast(e.message,true)}}
+
+var LOAD={ch:loadChars,home:loadHome,pl:function(){loadPlayers(PL_PAGE)},ho:loadHouses,mil:loadMil,req:loadReq,chat:loadChat};
 
 async function loadHome(){
   try{
