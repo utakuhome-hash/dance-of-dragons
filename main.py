@@ -3551,9 +3551,10 @@ async def join_options_handler(request):
                ORDER BY cp.id, (h.name = cp.house) DESC, h.id""")
         rows = sorted(_dedupe25(rows), key=lambda x: (x["house_id"], x["id"]))  # DODV25
         krows = await conn.fetch(
-            """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age,
+            """SELECT cp.id, cp.character_name, cp.title, cp.gender, cp.age, cp.biography, cp.owner_player_id, TRUE AS exact, 0 AS house_id,
                       (SELECT COUNT(*) FROM join_requests jr WHERE jr.character_id = cp.id AND jr.status = 'pending') AS pending
-               FROM character_profiles cp WHERE cp.owner_player_id IS NULL AND cp.house = 'شوالیه‌ها' ORDER BY cp.id""")
+               FROM character_profiles cp WHERE cp.house = 'شوالیه‌ها' ORDER BY cp.id""")
+        krows = _dedupe25(krows)  # DODV26
         mine = await conn.fetchrow(
             """SELECT jr.id, jr.character_id, jr.status, jr.note, cp.character_name, cp.house
                FROM join_requests jr LEFT JOIN character_profiles cp ON cp.id = jr.character_id WHERE jr.player_id = $1""",
@@ -7789,6 +7790,19 @@ async def _dod_on_startup_once(app):
                       WHERE canonical.character_name = $2
                   )
             """, legacy_name, canonical_name)
+        # DODV26
+        await conn.execute("""
+            UPDATE character_profiles AS a
+            SET character_name = replace(replace(a.character_name, 'آلف', 'اولف'), 'Alf', 'Ulf'), updated_at = NOW()
+            WHERE (a.character_name LIKE '%آلف وایت%' OR a.character_name LIKE '%Alf White%')
+              AND NOT EXISTS (SELECT 1 FROM character_profiles b
+                              WHERE b.character_name = replace(replace(a.character_name, 'آلف', 'اولف'), 'Alf', 'Ulf'))
+        """)
+        await conn.execute("""
+            UPDATE character_profiles SET house = 'شوالیه‌ها', updated_at = NOW()
+            WHERE (character_name ILIKE '%Steffon Darklyn%' OR character_name LIKE '%استفون دارکلین%')
+              AND owner_player_id IS NULL AND house IS DISTINCT FROM 'شوالیه‌ها'
+        """)
 
         # Ensure every character in the bot's registered travel rosters has a
         # ready-to-claim profile, even when no player owns the character yet.
