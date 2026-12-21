@@ -1,3 +1,4 @@
+# DODV41
 import asyncio
 import json
 import logging
@@ -340,13 +341,14 @@ async def join_leave_callback(callback):
             async with conn.transaction():
                 pl = await conn.fetchrow("SELECT id, house_id FROM players WHERE telegram_id = $1 FOR UPDATE", callback.from_user.id)
                 cp = None
-                if pl and pl["house_id"]:
+                if pl:  # DODV41
                     cp = await conn.fetchrow("SELECT id FROM character_profiles WHERE id = $1 AND owner_player_id = $2 FOR UPDATE", cid, pl["id"])
                 if not cp:
                     await callback.answer("این کرکتر دیگر به تو تعلق ندارد.", show_alert=True)
                     return
+                await conn.execute("UPDATE players SET username = 'player_' || id WHERE id = $1 AND NOT COALESCE(is_super_admin, FALSE) AND username IN (SELECT character_name FROM character_profiles WHERE owner_player_id = $1)", pl["id"])
                 await conn.execute("UPDATE character_profiles SET owner_player_id = NULL, updated_at = NOW() WHERE id = $1", cid)
-                await conn.execute("UPDATE players SET house_id = NULL WHERE id = $1", pl["id"])
+                await conn.execute("UPDATE players SET house_id = NULL, castle_name = '' WHERE id = $1", pl["id"])
                 await conn.execute("DELETE FROM join_requests WHERE player_id = $1", pl["id"])
         await callback.message.edit_text("🕯 کنار رفتی. کرکتر آزاد شد.\n\nهر وقت خواستی، دوباره وارد بازی شو و کرکتر دیگری انتخاب کن.")
         await callback.answer("انجام شد")
@@ -3623,8 +3625,9 @@ async def house_leave_handler(request):
         return json_error("unauthorized", 401)
     async with request.app["db"].acquire() as conn:
         async with conn.transaction():
+            await conn.execute("UPDATE players SET username = 'player_' || id WHERE id = $1 AND NOT COALESCE(is_super_admin, FALSE) AND username IN (SELECT character_name FROM character_profiles WHERE owner_player_id = $1)", player["id"])
             await conn.execute("UPDATE character_profiles SET owner_player_id = NULL, updated_at = NOW() WHERE owner_player_id = $1", player["id"])
-            await conn.execute("UPDATE players SET house_id = NULL WHERE id = $1", player["id"])
+            await conn.execute("UPDATE players SET house_id = NULL, castle_name = '' WHERE id = $1", player["id"])
             await conn.execute("DELETE FROM join_requests WHERE player_id = $1", player["id"])
     return web.json_response({"ok": True})
 
@@ -3819,6 +3822,8 @@ async def admin_join_approve_handler(request):
                 return json_error("already_in_house", 409)
             new_name = None
             nm = str(cp["character_name"] or "")
+            if 0 < len(nm) <= 50:
+                await conn.execute("UPDATE players SET username = 'player_' || id WHERE username = $1 AND id <> $2 AND NOT COALESCE(is_super_admin, FALSE) AND NOT EXISTS(SELECT 1 FROM character_profiles k WHERE k.owner_player_id = players.id)", nm, pl["id"])
             if 0 < len(nm) <= 50 and not await conn.fetchval("SELECT 1 FROM players WHERE username = $1 AND id <> $2", nm, pl["id"]):
                 new_name = nm
             if h:

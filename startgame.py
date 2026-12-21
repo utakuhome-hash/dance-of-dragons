@@ -112,6 +112,7 @@ def add_routes(app, M):
 
     async def lock_one(conn, pid):
         async with conn.transaction():
+            await conn.execute("UPDATE players SET username = 'player_' || id WHERE id = $1 AND NOT COALESCE(is_super_admin, FALSE) AND username IN (SELECT character_name FROM character_profiles WHERE owner_player_id = $1)", pid)
             await conn.execute("UPDATE players SET house_id=NULL, castle_name='', game_started_at=NULL WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)", pid)
             await conn.execute("UPDATE character_profiles SET owner_player_id=NULL, updated_at=NOW() WHERE owner_player_id=$1", pid)
             try:
