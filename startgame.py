@@ -1,3 +1,4 @@
+# DODV38
 # -*- coding: utf-8 -*-
 """startgame: صفحه‌ی انتظار + دکمه‌ی «شروع بازی» + ابزار ادمین برای قفل/باز کردن دسترسی بازیکن‌ها."""
 import asyncio, logging
@@ -88,7 +89,7 @@ def add_routes(app, M):
         async with request.app['db'].acquire() as conn:
             await ensure(conn)
             rows = await conn.fetch("""SELECT p.id, p.username, p.telegram_id, h.name AS house, p.game_started_at,
-                   (SELECT character_name FROM character_profiles cp WHERE cp.owner_player_id=p.id ORDER BY cp.id LIMIT 1) AS ch,
+                   (SELECT character_name FROM character_profiles cp WHERE cp.owner_player_id=p.id ORDER BY cp.id LIMIT 1) AS ch, EXISTS(SELECT 1 FROM character_profiles cp WHERE cp.owner_player_id=p.id AND cp.house='شوالیه‌ها') AS kn, 
                    (SELECT MAX(last_seen_at) FROM player_sessions s WHERE s.player_id=p.id) AS seen
                    FROM players p LEFT JOIN houses h ON h.id=p.house_id
                    WHERE p.is_active AND NOT COALESCE(p.is_super_admin, FALSE) AND p.house_id IS NOT NULL
@@ -97,9 +98,11 @@ def add_routes(app, M):
         for r in rows:
             nm = '%s %s' % (r['username'] or '', r['ch'] or '')
             if q and q not in nm.lower(): continue
-            out.append({'id': int(r['id']), 'username': r['username'], 'house': r['house'], 'character': r['ch'], 'started': bool(r['game_started_at']),
+            out.append({'id': int(r['id']), 'username': r['username'], 'house': r['house'], 'character': r['ch'], 'knight': bool(r['kn']), 'started': bool(r['game_started_at']),
                         'seen': r['seen'].isoformat() if r['seen'] else None})
-        return ok({'ok': True, 'players': out, 'nochar': sum(1 for x in out if not x['character'])})
+        async with request.app['db'].acquire() as conn2:
+            hs = [{'id': int(h['id']), 'name': h['name']} for h in await conn2.fetch('SELECT id, name FROM houses ORDER BY id')]
+        return ok({'ok': True, 'players': out, 'houses': hs, 'nochar': sum(1 for x in out if not x['character'])})
 
     async def lock_one(conn, pid):
         async with conn.transaction():
@@ -114,12 +117,16 @@ def add_routes(app, M):
         a, e = await adm(request)
         if e is not None: return e
         try:
-            pid = int(request.match_info['pid']); act = str((await request.json()).get('action'))
+            pid = int(request.match_info['pid']); body = await request.json(); act = str(body.get('action'))
         except Exception: return err('invalid_request', 400)
         async with request.app['db'].acquire() as conn:
             await ensure(conn)
             if act == 'lock': await lock_one(conn, pid)
             elif act == 'waiting': await conn.execute("UPDATE players SET game_started_at=NULL WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)", pid)
+            elif act == 'house':
+                hid = int(body.get('house_id') or 0)
+                if not await conn.fetchval('SELECT 1 FROM houses WHERE id=$1', hid): return err('house_not_found', 404)
+                await conn.execute('UPDATE players SET house_id=$2, castle_name=(SELECT castle FROM houses WHERE id=$2) WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)', pid, hid)
             elif act == 'unlock': await conn.execute("UPDATE players SET game_started_at=NOW() WHERE id=$1", pid)
             else: return err('invalid_action', 400)
         return ok({'ok': True})

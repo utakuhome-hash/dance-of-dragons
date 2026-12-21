@@ -352,5 +352,28 @@ function loadAll(){var a=document.querySelector('.sec.on');var t=a.id.slice(2);(
   loadHome();ensureHouses();
 })();
 </script>
+<script id="dodv38">async function joinOk(id){var x=window._jr[id];
+  if(x&&x.knight){joinPick(id,x);return}
+  try{await api('/api/admin/join-requests/'+id+'/approve','POST',{});toast('تأیید شد');loadReq();loadHome()}
+  catch(e){if(e.code==='house_required'){joinPick(id,x||{})}else toast(e.message,1)}}
+function housePickHtml(){return '<select id="jh"><option value="">— انتخاب خاندان —</option>'+(HOUSES||[]).map(function(h){return '<option value="'+h.id+'">'+esc(h.name)+'</option>'}).join('')+'</select>'}
+function joinPick(id,x){openM('<h3>🛡️ '+esc(x.character_name||'شوالیه')+'</h3><div class="sub" style="margin:6px 0 10px">این شوالیه به کدام خاندان خدمت می‌کند؟ باید خودت انتخاب کنی.</div>'+housePickHtml()+'<div class="row" style="margin-top:12px"><button class="btn sp" onclick="joinOk2('+id+')">✅ تأیید</button></div>')}
+async function joinOk2(id){var v=parseInt($('jh').value);if(!v){toast('اول خاندان را انتخاب کن',1);return}
+  try{await api('/api/admin/join-requests/'+id+'/approve','POST',{house_id:v});closeM();toast('تأیید شد');loadReq();loadHome()}catch(e){toast(e.message,1)}}
+function accHouse(id,nm){openM('<h3>🏰 خاندانِ خدمت</h3><div class="sub" style="margin:6px 0 10px">'+esc(nm||'')+'</div>'+housePickHtml()+'<div class="row" style="margin-top:12px"><button class="btn sp" onclick="accHouse2('+id+')">ثبت</button></div>')}
+async function accHouse2(id){var v=parseInt($('jh').value);if(!v){toast('خاندان را انتخاب کن',1);return}
+  try{await api('/api/admin/access/'+id,'POST',{action:'house',house_id:v});closeM();toast('انجام شد');loadAcc()}catch(e){toast(e.message,1)}}
+async function loadAcc(){
+  var q=encodeURIComponent(($('acQ')||{}).value||'');
+  try{var j=await api('/api/admin/access?q='+q);if(j.houses&&j.houses.length)HOUSES=j.houses;
+    $('acList').innerHTML='<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" onclick="accBulk()">🔒 قفل همه‌ی بدون‌کرکترها ('+j.nochar+')</button></div><div class="sub" style="margin-bottom:8px">'+j.players.length+' بازیکن دارای پنل</div>'+
+    j.players.map(function(x){return '<div class="card"><div class="name">'+(x.knight?'🛡️ ':'')+esc(x.username||'—')+'</div><div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="chip">'+(x.knight?'خدمت در ':'')+esc(x.house||'—')+'</span><span class="chip '+(x.character?'ok':'r')+'">'+(x.character?esc(x.character):'بدون کرکتر ⚠️')+'</span><span class="chip g">'+(x.started?'شروع کرده':'در صفحه‌ی انتظار')+'</span></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+(x.knight?'<button class="btn sm" onclick="accHouse('+x.id+',\''+esc(x.character||x.username||'').replace(/\'/g,'')+'\')">🏰 تغییر خاندان خدمت</button>':'')+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'lock\',\'قفل شود؟ از پنل بیرون می‌رود و کرکترش آزاد می‌شود.\')">🔒 قفل کامل</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'waiting\')">⏳ صفحه‌ی انتظار</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'unlock\')">✅ باز کردن</button></div></div>'}).join('')
+  }catch(e){toast(e.message,1)}}
+LOAD.ac=loadAcc;
+</script>
 </body>
 </html>
