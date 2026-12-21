@@ -375,5 +375,22 @@ async function loadAcc(){
   }catch(e){toast(e.message,1)}}
 LOAD.ac=loadAcc;
 </script>
+<script id="dodv39">async function joinOk(id){
+  try{await api('/api/admin/join-requests/'+id+'/approve','POST',{});toast('تأیید شد');loadReq();loadHome()}
+  catch(e){toast(e.message,1)}}
+async function accKnights(){if(!confirm('همه‌ی بازیکن‌هایی که کرکتر شوالیه دارند از خاندانشان خارج شوند و «شوالیه‌ی آزاد» شوند؟'))return;
+  try{var j=await api('/api/admin/access/bulk','POST',{action:'free_knights'});toast(j.count+' شوالیه آزاد شد');loadAcc()}catch(e){toast(e.message,1)}}
+async function loadAcc(){
+  var q=encodeURIComponent(($('acQ')||{}).value||'');
+  try{var j=await api('/api/admin/access?q='+q);
+    $('acList').innerHTML='<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" onclick="accBulk()">🔒 قفل همه‌ی بدون‌کرکترها ('+j.nochar+')</button><button class="btn sm" onclick="accKnights()">🛡️ آزاد کردن همه‌ی شوالیه‌ها از خاندان</button></div><div class="sub" style="margin-bottom:8px">'+j.players.length+' بازیکن</div>'+
+    j.players.map(function(x){return '<div class="card"><div class="name">'+(x.knight?'🛡️ ':'')+esc(x.username||'—')+'</div><div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="chip">'+(x.knight?(x.house?'ثبت‌شده در خاندان '+esc(x.house)+' ⚠️':'شوالیه‌ی آزاد'):esc(x.house||'—'))+'</span><span class="chip '+(x.character?'ok':'r')+'">'+(x.character?esc(x.character):'بدون کرکتر ⚠️')+'</span><span class="chip g">'+(x.started?'شروع کرده':'در صفحه‌ی انتظار')+'</span></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+(x.knight&&x.house?'<button class="btn sm" onclick="accAct('+x.id+',\'free_knight\',\'از خاندان خارج و شوالیه‌ی آزاد شود؟\')">🛡️ آزاد کردن</button>':'')+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'lock\',\'قفل شود؟ از پنل بیرون می‌رود و کرکترش آزاد می‌شود.\')">🔒 قفل کامل</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'waiting\')">⏳ صفحه‌ی انتظار</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'unlock\')">✅ باز کردن</button></div></div>'}).join('')
+  }catch(e){toast(e.message,1)}}
+LOAD.ac=loadAcc;
+</script>
 </body>
 </html>

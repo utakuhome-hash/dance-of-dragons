@@ -50,7 +50,8 @@ def add_routes(app, M):
             ch = await conn.fetchrow("""SELECT character_name, epic_line, gender, house, title FROM character_profiles
                                         WHERE owner_player_id=$1 ORDER BY id LIMIT 1""", p['id'])
             run = await running(conn)
-        d = {'ok': True, 'started': bool(st) or bool(p.get('is_super_admin')), 'running': run, 'house': p.get('house_name'), 'character': None}
+            kn = bool(await conn.fetchval("SELECT 1 FROM character_profiles WHERE owner_player_id=$1 AND house='شوالیه‌ها' LIMIT 1", p['id']))
+        d = {'ok': True, 'started': bool(st) or bool(p.get('is_super_admin')) or (not p.get('house_id') and not kn), 'knight': kn, 'running': run, 'house': p.get('house_name'), 'character': None}
         if ch:
             d['character'] = {'name': ch['character_name'], 'epic': ch['epic_line'] or '', 'gender': ch['gender'], 'house': ch['house'], 'title': ch['title'] or ''}
         return ok(d)
@@ -58,9 +59,9 @@ def add_routes(app, M):
     async def start(request):
         p = await auth(request)
         if not p: return err('unauthorized', 401)
-        if not p.get('house_id') and not p.get('is_super_admin'): return err('house_not_assigned', 409)
         async with request.app['db'].acquire() as conn:
             await ensure(conn)
+            if not p.get('house_id') and not p.get('is_super_admin') and not await conn.fetchval("SELECT 1 FROM character_profiles WHERE owner_player_id=$1 AND house='شوالیه‌ها' LIMIT 1", p['id']): return err('house_not_assigned', 409)
             first = await conn.fetchval("UPDATE players SET game_started_at=NOW() WHERE id=$1 AND game_started_at IS NULL RETURNING 1", p['id'])
             run = await running(conn)
         if first:
@@ -92,7 +93,7 @@ def add_routes(app, M):
                    (SELECT character_name FROM character_profiles cp WHERE cp.owner_player_id=p.id ORDER BY cp.id LIMIT 1) AS ch, EXISTS(SELECT 1 FROM character_profiles cp WHERE cp.owner_player_id=p.id AND cp.house='شوالیه‌ها') AS kn, 
                    (SELECT MAX(last_seen_at) FROM player_sessions s WHERE s.player_id=p.id) AS seen
                    FROM players p LEFT JOIN houses h ON h.id=p.house_id
-                   WHERE p.is_active AND NOT COALESCE(p.is_super_admin, FALSE) AND p.house_id IS NOT NULL
+                   WHERE p.is_active AND NOT COALESCE(p.is_super_admin, FALSE) AND (p.house_id IS NOT NULL OR EXISTS(SELECT 1 FROM character_profiles k WHERE k.owner_player_id=p.id AND k.house='شوالیه‌ها'))
                    ORDER BY (SELECT 1 FROM character_profiles cp WHERE cp.owner_player_id=p.id LIMIT 1) NULLS FIRST, p.id""")
         out = []
         for r in rows:
@@ -106,7 +107,7 @@ def add_routes(app, M):
 
     async def lock_one(conn, pid):
         async with conn.transaction():
-            await conn.execute("UPDATE players SET house_id=NULL, game_started_at=NULL WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)", pid)
+            await conn.execute("UPDATE players SET house_id=NULL, castle_name='', game_started_at=NULL WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)", pid)
             await conn.execute("UPDATE character_profiles SET owner_player_id=NULL, updated_at=NOW() WHERE owner_player_id=$1", pid)
             try:
                 await M._ensure_join_tables(conn)
@@ -127,6 +128,8 @@ def add_routes(app, M):
                 hid = int(body.get('house_id') or 0)
                 if not await conn.fetchval('SELECT 1 FROM houses WHERE id=$1', hid): return err('house_not_found', 404)
                 await conn.execute('UPDATE players SET house_id=$2, castle_name=(SELECT castle FROM houses WHERE id=$2) WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)', pid, hid)
+            elif act == 'free_knight':
+                await conn.execute("UPDATE players SET house_id=NULL, castle_name='' WHERE id=$1 AND NOT COALESCE(is_super_admin, FALSE)", pid)
             elif act == 'unlock': await conn.execute("UPDATE players SET game_started_at=NOW() WHERE id=$1", pid)
             else: return err('invalid_action', 400)
         return ok({'ok': True})
@@ -134,6 +137,13 @@ def add_routes(app, M):
     async def acc_bulk(request):
         a, e = await adm(request)
         if e is not None: return e
+        try: bact = str((await request.json()).get('action'))
+        except Exception: bact = ''
+        if bact == 'free_knights':
+            async with request.app['db'].acquire() as conn:
+                await ensure(conn)
+                fr = await conn.fetch("UPDATE players SET house_id=NULL, castle_name='' WHERE house_id IS NOT NULL AND NOT COALESCE(is_super_admin, FALSE) AND EXISTS(SELECT 1 FROM character_profiles k WHERE k.owner_player_id=players.id AND k.house='شوالیه‌ها') RETURNING id")
+            return ok({'ok': True, 'count': len(fr)})
         async with request.app['db'].acquire() as conn:
             await ensure(conn)
             rows = await conn.fetch("""SELECT p.id FROM players p WHERE p.is_active AND NOT COALESCE(p.is_super_admin, FALSE) AND p.house_id IS NOT NULL

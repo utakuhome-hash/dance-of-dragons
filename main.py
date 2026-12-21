@@ -3805,16 +3805,13 @@ async def admin_join_approve_handler(request):
                 return json_error("character_not_found", 404)
             if cp["owner_player_id"] is not None:
                 return json_error("profile_already_assigned", 409)
-            if cp["house"] == "شوالیه‌ها":
-                try:
-                    sel_h = int(data.get("house_id"))
-                except (ValueError, TypeError):
-                    return json_error("house_required", 400)
-                h = await conn.fetchrow("SELECT id, castle FROM houses WHERE id = $1", sel_h)
+            is_kn36 = cp["house"] == "شوالیه‌ها"  # DODV39: شوالیه‌ها خاندان ندارند؛ لردها برایشان پیشنهاد می‌فرستند
+            if is_kn36:
+                h = None
             else:
                 h = await conn.fetchrow("SELECT id, castle FROM houses WHERE name = $1", cp["house"])
-            if not h:
-                return json_error("house_not_found", 404)
+                if not h:
+                    return json_error("house_not_found", 404)
             pl = await conn.fetchrow("SELECT id, house_id FROM players WHERE id = $1 FOR UPDATE", req["player_id"])
             if not pl:
                 return json_error("player_not_found", 404)
@@ -3824,9 +3821,12 @@ async def admin_join_approve_handler(request):
             nm = str(cp["character_name"] or "")
             if 0 < len(nm) <= 50 and not await conn.fetchval("SELECT 1 FROM players WHERE username = $1 AND id <> $2", nm, pl["id"]):
                 new_name = nm
-            await conn.execute(
-                "UPDATE players SET house_id = $1, castle_name = $2, username = COALESCE($3, username) WHERE id = $4",
-                h["id"], h["castle"], new_name, pl["id"])
+            if h:
+                await conn.execute(
+                    "UPDATE players SET house_id = $1, castle_name = $2, username = COALESCE($3, username) WHERE id = $4",
+                    h["id"], h["castle"], new_name, pl["id"])
+            else:
+                await conn.execute("UPDATE players SET username = COALESCE($1, username) WHERE id = $2", new_name, pl["id"])
             await conn.execute("UPDATE character_profiles SET owner_player_id = $1, updated_at = NOW() WHERE id = $2", pl["id"], cid)
             await conn.execute("UPDATE join_requests SET status = 'approved', character_id = $1, decided_at = NOW() WHERE id = $2", cid, rid)
             await conn.execute(
@@ -3836,7 +3836,7 @@ async def admin_join_approve_handler(request):
             try:
                 _tg = await conn.fetchval("SELECT telegram_id FROM players WHERE id = $1", pl["id"])
                 _c = await conn.fetchrow("SELECT character_name, epic_line, gender, house, title, location FROM character_profiles WHERE id = $1", cid)
-                _hn = await conn.fetchval("SELECT name FROM houses WHERE id = $1", h["id"])
+                _hn = (await conn.fetchval("SELECT name FROM houses WHERE id = $1", h["id"])) if h else "شوالیه‌ها"
                 if _tg and _c:
                     _txt = _dod_epic_text(_c, _hn, cid) + "\n\n⏳ حالا مینی‌اپ را باز کن؛ وقتی آماده بودی روی «🐉 شروع بازی» بزن تا لینک گروه‌ها برایت فرستاده شود."  # DODV36
                     await bot.send_message(int(_tg), _txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[

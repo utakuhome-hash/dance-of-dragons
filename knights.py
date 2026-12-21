@@ -148,7 +148,9 @@ def item_buffs(keys):
 def cap(b):
     return {k: max(-CAP, min(CAP, v)) for k, v in b.items()}
 
-DDL = ["""CREATE TABLE IF NOT EXISTS knight_items(player_id BIGINT NOT NULL, item_key TEXT NOT NULL, equipped BOOLEAN NOT NULL DEFAULT TRUE,
+DDL = ["""CREATE TABLE IF NOT EXISTS knight_offers(id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, lord_player_id BIGINT NOT NULL, knight_player_id BIGINT NOT NULL,
+          weeks INT NOT NULL, wage BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""",
+       """CREATE TABLE IF NOT EXISTS knight_items(player_id BIGINT NOT NULL, item_key TEXT NOT NULL, equipped BOOLEAN NOT NULL DEFAULT TRUE,
           bought_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(player_id, item_key))""",
        """CREATE TABLE IF NOT EXISTS knight_profiles(player_id BIGINT PRIMARY KEY, specialty TEXT, spec_level INT NOT NULL DEFAULT 0,
           honor INT NOT NULL DEFAULT 0, coins BIGINT NOT NULL DEFAULT 0, ask_coins BIGINT NOT NULL DEFAULT 300,
@@ -226,6 +228,10 @@ def add_routes(app, M):
                 d = pub(kp, kc['character_name'], its); d['coins'] = int(kp['coins']); d['upgrade_cost'] = 300 * (int(kp['spec_level']) + 1) if kp['spec_level'] < MAX_LEVEL else None
                 c = await conn.fetchrow("""SELECT c.id, c.weeks, c.wage, c.ends_at, h.name AS house FROM knight_contracts c JOIN houses h ON h.id=c.house_id
                                            WHERE c.status='active' AND c.knight_player_id=$1 AND c.ends_at > NOW() LIMIT 1""", p['id'])
+                offs = await conn.fetch("""SELECT o.id, o.weeks, o.wage, o.created_at, h.name AS house, pl.username AS lord FROM knight_offers o
+                    JOIN houses h ON h.id=o.house_id LEFT JOIN players pl ON pl.id=o.lord_player_id
+                    WHERE o.knight_player_id=$1 AND o.status='pending' AND o.created_at > NOW() - INTERVAL '3 days' ORDER BY o.id DESC""", p['id'])
+                d['offers'] = [{'id': int(o['id']), 'house': o['house'], 'lord': o['lord'], 'weeks': int(o['weeks']), 'wage': int(o['wage']), 'created_at': o['created_at'].isoformat()} for o in offs]
                 d['contract'] = {'id': int(c['id']), 'house': c['house'], 'weeks': int(c['weeks']), 'wage': int(c['wage']), 'ends_at': c['ends_at'].isoformat()} if c else None
                 out.update({'kind': 'knight', 'knight': d})
                 return ok(out)
@@ -239,9 +245,12 @@ def add_routes(app, M):
                 cs = []
                 for r in rows:
                     d = pub(r, r['character_name'] or 'شوالیه'); d['contract_id'] = int(r['id']); d['weeks'] = int(r['weeks']); d['wage'] = int(r['wage']); d['ends_at'] = r['ends_at'].isoformat(); cs.append(d)
+                sent = [{'id': int(o['id']), 'knight_player_id': int(o['knight_player_id']), 'knight': o['character_name'] or 'شوالیه', 'weeks': int(o['weeks']), 'wage': int(o['wage']), 'created_at': o['created_at'].isoformat()} for o in await conn.fetch("""SELECT o.id, o.knight_player_id, o.weeks, o.wage, o.created_at, cp.character_name FROM knight_offers o
+                    LEFT JOIN character_profiles cp ON cp.owner_player_id=o.knight_player_id AND cp.house=$2
+                    WHERE o.house_id=$1 AND o.status='pending' AND o.created_at > NOW() - INTERVAL '3 days' ORDER BY o.id DESC""", int(p['house_id']), KNIGHT_HOUSE)]
                 tot = {}
                 for d in cs: merge(tot, {b['key']: b['v'] / 100 for b in d['buffs']})
-                out.update({'house': {'name': p.get('house_name'), 'contracts': cs, 'slots_left': max(0, MAX_PER_HOUSE - len(cs)), 'buffs': fa_buffs(cap(tot))}})
+                out.update({'house': {'name': p.get('house_name'), 'contracts': cs, 'slots_left': max(0, MAX_PER_HOUSE - len(cs)), 'buffs': fa_buffs(cap(tot)), 'sent': sent}})
         return ok(out)
 
     async def board(request):
@@ -322,17 +331,63 @@ def add_routes(app, M):
                     return err('knight_busy', 409)
                 n = await conn.fetchval("SELECT COUNT(*) FROM knight_contracts WHERE house_id=$1 AND status='active' AND ends_at > NOW()", int(p['house_id']))
                 if int(n) >= MAX_PER_HOUSE: return err('house_full', 409)
+                if await conn.fetchval("SELECT 1 FROM knight_offers WHERE house_id=$1 AND knight_player_id=$2 AND status='pending' AND created_at > NOW() - INTERVAL '3 days'", int(p['house_id']), kid):
+                    return err('already_offered', 409)
                 wage = int(kp['ask_coins']) * weeks
-                e = await debit(conn, p['house_id'], wage)
-                if e: return err(e, 409)
-                await conn.execute("UPDATE knight_profiles SET coins=coins+$2, available=FALSE WHERE player_id=$1", kid, wage)
-                await conn.execute("INSERT INTO knight_contracts(house_id, lord_player_id, knight_player_id, weeks, wage, ends_at) VALUES($1,$2,$3,$4,$5, NOW() + make_interval(days => $6))",
-                                   int(p['house_id']), p['id'], kid, weeks, wage, 7 * weeks)
+                await conn.execute("INSERT INTO knight_offers(house_id, lord_player_id, knight_player_id, weeks, wage) VALUES($1,$2,$3,$4,$5)", int(p['house_id']), p['id'], kid, weeks, wage)
                 tgt = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", kid)
         try:
             bot = getattr(M, 'bot', None)
-            if bot and tgt: await bot.send_message(int(tgt), '🛡️ خاندان %s تو را به خدمت گرفت (%d هفته). دستمزد به کیف سکه‌ی تو واریز شد.' % (p.get('house_name') or '', weeks))
+            if bot and tgt: await bot.send_message(int(tgt), '📨 خاندان %s برایت پیشنهاد قرارداد %d هفته‌ای با دستمزد %d سکه فرستاد. وارد بخش «شوالیه‌ها» شو و تصمیم بگیر (تا ۳ روز اعتبار دارد).' % (p.get('house_name') or '', weeks, wage))
         except Exception as ex: log.info('notify: %r', ex)
+        return ok({'ok': True})
+
+    async def offer_respond(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try:
+            d = await request.json(); oid = int(d.get('offer_id')); acc = bool(d.get('accept'))
+        except Exception: return err('invalid_request', 400)
+        lord_tg = None; hname = ''; msg = None
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn); await settle(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            async with conn.transaction():
+                o = await conn.fetchrow("SELECT * FROM knight_offers WHERE id=$1 AND knight_player_id=$2 AND status='pending' AND created_at > NOW() - INTERVAL '3 days' FOR UPDATE", oid, p['id'])
+                if not o: return err('offer_not_found', 404)
+                hname = await conn.fetchval("SELECT name FROM houses WHERE id=$1", int(o['house_id'])) or ''
+                lord_tg = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", int(o['lord_player_id']))
+                if not acc:
+                    await conn.execute("UPDATE knight_offers SET status='declined' WHERE id=$1", oid)
+                    msg = '🛡️ شوالیه پیشنهاد قرارداد تو را رد کرد.'
+                else:
+                    kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", p['id'])
+                    if not kp: kp = await kprofile(conn, p['id'])
+                    if await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", p['id']): return err('knight_busy', 409)
+                    n = await conn.fetchval("SELECT COUNT(*) FROM knight_contracts WHERE house_id=$1 AND status='active' AND ends_at > NOW()", int(o['house_id']))
+                    if int(n) >= MAX_PER_HOUSE: return err('house_full', 409)
+                    e = await debit(conn, int(o['house_id']), int(o['wage']))
+                    if e: return err('lord_cannot_pay' if e == 'not_enough_coins' else e, 409)
+                    await conn.execute("UPDATE knight_profiles SET coins=coins+$2, available=FALSE WHERE player_id=$1", p['id'], int(o['wage']))
+                    await conn.execute("INSERT INTO knight_contracts(house_id, lord_player_id, knight_player_id, weeks, wage, ends_at) VALUES($1,$2,$3,$4,$5, NOW() + make_interval(days => $6))",
+                                       int(o['house_id']), int(o['lord_player_id']), p['id'], int(o['weeks']), int(o['wage']), 7 * int(o['weeks']))
+                    await conn.execute("UPDATE knight_offers SET status='accepted' WHERE id=$1", oid)
+                    await conn.execute("UPDATE knight_offers SET status='cancelled' WHERE knight_player_id=$1 AND status='pending' AND id<>$2", p['id'], oid)
+                    msg = '🛡️ شوالیه پیشنهاد تو را پذیرفت! قرارداد %d هفته‌ای بسته شد و دستمزد از خزانه‌ی %s پرداخت شد.' % (int(o['weeks']), hname)
+        try:
+            bot = getattr(M, 'bot', None)
+            if bot and lord_tg and msg: await bot.send_message(int(lord_tg), msg)
+        except Exception as ex: log.info('notify: %r', ex)
+        return ok({'ok': True})
+
+    async def offer_cancel(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try: oid = int((await request.json()).get('offer_id'))
+        except Exception: return err('invalid_request', 400)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            await conn.execute("UPDATE knight_offers SET status='cancelled' WHERE id=$1 AND status='pending' AND house_id=$2", oid, int(p.get('house_id') or 0))
         return ok({'ok': True})
 
     async def end(request, by):
@@ -490,6 +545,8 @@ def add_routes(app, M):
     app.router.add_post('/api/knights/profile', setprofile)
     app.router.add_post('/api/knights/upgrade', upgrade)
     app.router.add_post('/api/knights/hire', hire)
+    app.router.add_post('/api/knights/offer/respond', offer_respond)
+    app.router.add_post('/api/knights/offer/cancel', offer_cancel)
     app.router.add_post('/api/knights/dismiss', dismiss)
     app.router.add_post('/api/knights/leave', leave)
     app.router.add_get('/api/knights/missions', missions_list)
