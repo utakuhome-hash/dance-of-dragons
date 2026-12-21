@@ -1,3 +1,5 @@
+# DODV40
+LEG_SQL = "NOT EXISTS(SELECT 1 FROM join_requests j WHERE j.player_id=p.id AND j.status='approved')"
 # DODV38
 # -*- coding: utf-8 -*-
 """startgame: صفحه‌ی انتظار + دکمه‌ی «شروع بازی» + ابزار ادمین برای قفل/باز کردن دسترسی بازیکن‌ها."""
@@ -87,9 +89,11 @@ def add_routes(app, M):
         a, e = await adm(request)
         if e is not None: return e
         q = (request.query.get('q') or '').strip().lower()
+        only_leg = request.query.get('legacy') == '1'
         async with request.app['db'].acquire() as conn:
             await ensure(conn)
-            rows = await conn.fetch("""SELECT p.id, p.username, p.telegram_id, h.name AS house, p.game_started_at,
+            await M._ensure_join_tables(conn)  # DODV40
+            rows = await conn.fetch("""SELECT p.id, p.username, p.telegram_id, h.name AS house, """ + LEG_SQL + """ AS lg, p.game_started_at,
                    (SELECT character_name FROM character_profiles cp WHERE cp.owner_player_id=p.id ORDER BY cp.id LIMIT 1) AS ch, EXISTS(SELECT 1 FROM character_profiles cp WHERE cp.owner_player_id=p.id AND cp.house='شوالیه‌ها') AS kn, 
                    (SELECT MAX(last_seen_at) FROM player_sessions s WHERE s.player_id=p.id) AS seen
                    FROM players p LEFT JOIN houses h ON h.id=p.house_id
@@ -99,11 +103,12 @@ def add_routes(app, M):
         for r in rows:
             nm = '%s %s' % (r['username'] or '', r['ch'] or '')
             if q and q not in nm.lower(): continue
-            out.append({'id': int(r['id']), 'username': r['username'], 'house': r['house'], 'character': r['ch'], 'knight': bool(r['kn']), 'started': bool(r['game_started_at']),
+            if only_leg and not r['lg']: continue
+            out.append({'id': int(r['id']), 'username': r['username'], 'house': r['house'], 'character': r['ch'], 'knight': bool(r['kn']), 'legacy': bool(r['lg']), 'started': bool(r['game_started_at']),
                         'seen': r['seen'].isoformat() if r['seen'] else None})
         async with request.app['db'].acquire() as conn2:
             hs = [{'id': int(h['id']), 'name': h['name']} for h in await conn2.fetch('SELECT id, name FROM houses ORDER BY id')]
-        return ok({'ok': True, 'players': out, 'houses': hs, 'nochar': sum(1 for x in out if not x['character'])})
+        return ok({'ok': True, 'players': out, 'houses': hs, 'nochar': sum(1 for x in out if not x['character']), 'legacy': sum(1 for x in out if x['legacy'])})
 
     async def lock_one(conn, pid):
         async with conn.transaction():
@@ -139,6 +144,12 @@ def add_routes(app, M):
         if e is not None: return e
         try: bact = str((await request.json()).get('action'))
         except Exception: bact = ''
+        if bact == 'lock_legacy':
+            async with request.app['db'].acquire() as conn:
+                await ensure(conn); await M._ensure_join_tables(conn)
+                lr = await conn.fetch("SELECT p.id FROM players p WHERE p.is_active AND NOT COALESCE(p.is_super_admin, FALSE) AND (p.house_id IS NOT NULL OR EXISTS(SELECT 1 FROM character_profiles k WHERE k.owner_player_id=p.id)) AND " + LEG_SQL)
+                for r in lr: await lock_one(conn, int(r['id']))
+            return ok({'ok': True, 'count': len(lr)})
         if bact == 'free_knights':
             async with request.app['db'].acquire() as conn:
                 await ensure(conn)

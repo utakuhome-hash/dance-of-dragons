@@ -392,5 +392,24 @@ async function loadAcc(){
   }catch(e){toast(e.message,1)}}
 LOAD.ac=loadAcc;
 </script>
+<script id="dodv40">var ACC_LEG=false;
+function accLegacyToggle(){ACC_LEG=!ACC_LEG;loadAcc()}
+async function accLegacy(){
+  try{var j=await api('/api/admin/access?legacy=1');var nm=j.players.map(function(x){return (x.character||x.username||'—')}).join('، ');
+    if(!j.players.length){toast('بازیکن قدیمی‌ای نمانده ✨');return}
+    if(!confirm(j.players.length+' بازیکن قدیمی (بدون تایید از سیستم جدید):\n'+nm+'\n\nهمه قفل شوند؟ از پنل بیرون می‌روند، کرکترشان آزاد می‌شود و باید دوباره کرکتر انتخاب کنند.'))return;
+    var r=await api('/api/admin/access/bulk','POST',{action:'lock_legacy'});toast(r.count+' بازیکن قفل شد');loadAcc()}catch(e){toast(e.message,1)}}
+async function loadAcc(){
+  var q=encodeURIComponent(($('acQ')||{}).value||'');
+  try{var j=await api('/api/admin/access?q='+q+(ACC_LEG?'&legacy=1':''));
+    $('acList').innerHTML='<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" onclick="accLegacy()">🔒 قفل همه‌ی قدیمی‌ها ('+j.legacy+')</button><button class="btn sm sec2" onclick="accLegacyToggle()">'+(ACC_LEG?'نمایش همه':'فقط قدیمی‌ها')+'</button><button class="btn sm" onclick="accBulk()">🔒 بدون‌کرکترها ('+j.nochar+')</button><button class="btn sm" onclick="accKnights()">🛡️ آزاد کردن شوالیه‌ها از خاندان</button></div><div class="sub" style="margin-bottom:8px">'+j.players.length+' بازیکن · «قدیمی» یعنی از مسیر درخواست و تایید جدید نیامده</div>'+
+    j.players.map(function(x){return '<div class="card"><div class="name">'+(x.knight?'🛡️ ':'')+esc(x.username||'—')+'</div><div class="row" style="margin-top:6px;flex-wrap:wrap">'+(x.legacy?'<span class="chip r">قدیمی ⚠️</span>':'<span class="chip ok">جدید ✓</span>')+'<span class="chip">'+(x.knight?(x.house?'ثبت‌شده در خاندان '+esc(x.house)+' ⚠️':'شوالیه‌ی آزاد'):esc(x.house||'—'))+'</span><span class="chip '+(x.character?'ok':'r')+'">'+(x.character?esc(x.character):'بدون کرکتر ⚠️')+'</span><span class="chip g">'+(x.started?'شروع کرده':'در صفحه‌ی انتظار')+'</span></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap">'+(x.knight&&x.house?'<button class="btn sm" onclick="accAct('+x.id+',\'free_knight\',\'از خاندان خارج و شوالیه‌ی آزاد شود؟\')">🛡️ آزاد کردن</button>':'')+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'lock\',\'قفل شود؟ از پنل بیرون می‌رود و کرکترش آزاد می‌شود.\')">🔒 قفل کامل</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'waiting\')">⏳ صفحه‌ی انتظار</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'unlock\')">✅ باز کردن</button></div></div>'}).join('')
+  }catch(e){toast(e.message,1)}}
+LOAD.ac=loadAcc;
+</script>
 </body>
 </html>
