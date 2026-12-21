@@ -132,6 +132,11 @@ nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;b
   <div id="chList" style="margin-top:12px"></div>
 </section>
 
+<section id="s-ac" class="sec">
+  <h2>🔒 دسترسی بازیکنان</h2>
+  <div class="row"><input id="acQ" placeholder="جستجوی نام…" onkeydown="if(event.key==='Enter')loadAcc()"><button class="btn" onclick="loadAcc()">جستجو</button></div>
+  <div id="acList"></div>
+</section>
 <section id="s-tools" class="sec">
   <h2>🛠 ابزار</h2>
   <div class="card warn"><div class="name">🚪 خالی‌کردن خاندان و کرکتر</div><div class="sub">همهٔ بازیکن‌ها (جز ادمین‌ها) از خاندان و قلعه و کرکترشان بیرون می‌آیند؛ حساب‌هایشان می‌ماند. پشتیبان گرفته می‌شود و با «برگرداندن» دوباره درمی‌آید.</div><div class="row" style="margin-top:10px"><button class="btn red sm" onclick="rel('release-all')">خالی کن</button><button class="btn sec2 sm" onclick="rel('release-undo')">↩️ برگرداندن آخرین خالی‌سازی</button></div></div>
@@ -150,7 +155,7 @@ nav .dot{position:absolute;top:2px;right:16px;background:var(--red);color:#fff;b
   <button data-t="mil"><i>⚔️</i>ارتش</button>
   <button data-t="req"><i>📥</i>درخواست‌ها<span class="dot" id="reqDot" style="display:none"></span></button>
   <button data-t="chat"><i>💬</i>گپ‌ها</button>
-  <button data-t="ch"><i>🎭</i>کرکترها</button><button data-t="tools"><i>🛠</i>ابزار</button>
+  <button data-t="ch"><i>🎭</i>کرکترها</button><button data-t="ac"><i>🔒</i>دسترسی</button><button data-t="tools"><i>🛠</i>ابزار</button>
 </nav>
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet"></div></div>
@@ -199,7 +204,20 @@ async function loadChars(){
     '<button class="btn sm sec2" onclick="chAsk('+x.id+',\'rename\',\'نام جدید\',this&&\'\')">نام</button></div></div>'}).join('')
   }catch(e){toast(e.message,true)}}
 
-var LOAD={ch:loadChars,home:loadHome,pl:function(){loadPlayers(PL_PAGE)},ho:loadHouses,mil:loadMil,req:loadReq,chat:loadChat};
+var ACC_Q='';
+async function accAct(id,a,t){if(t&&!confirm(t))return;try{await api('/api/admin/access/'+id,'POST',{action:a});toast('انجام شد');loadAcc()}catch(e){toast(e.message,true)}}
+async function accBulk(){if(!confirm('همه‌ی بازیکن‌هایی که هیچ کرکتری ندارند قفل شوند و به صفحه‌ی انتخاب کرکتر برگردند؟'))return;try{var j=await api('/api/admin/access/bulk','POST',{action:'lock_nochar'});toast(j.count+' بازیکن قفل شد');loadAcc()}catch(e){toast(e.message,true)}}
+async function loadAcc(){
+  var q=encodeURIComponent(($('acQ')||{}).value||'');
+  try{var j=await api('/api/admin/access?q='+q);
+    $('acList').innerHTML='<div class="row" style="margin-bottom:10px;flex-wrap:wrap"><button class="btn sm" onclick="accBulk()">🔒 قفل همه‌ی بدون‌کرکترها ('+j.nochar+')</button></div><div class="sub" style="margin-bottom:8px">'+j.players.length+' بازیکن دارای پنل</div>'+
+    j.players.map(function(x){return '<div class="card"><div class="name">'+esc(x.username||'—')+'</div><div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="chip">'+esc(x.house||'—')+'</span><span class="chip '+(x.character?'ok':'r')+'">'+(x.character?esc(x.character):'بدون کرکتر ⚠️')+'</span><span class="chip g">'+(x.started?'شروع کرده':'در صفحه‌ی انتظار')+'</span></div>'+
+    '<div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm sec2" onclick="accAct('+x.id+',\'lock\',\'قفل شود؟ از پنل بیرون می‌رود و کرکترش آزاد می‌شود.\')">🔒 قفل کامل</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'waiting\')">⏳ صفحه‌ی انتظار</button>'+
+    '<button class="btn sm sec2" onclick="accAct('+x.id+',\'unlock\')">✅ باز کردن</button></div></div>'}).join('')
+  }catch(e){toast(e.message,true)}}
+
+var LOAD={ac:loadAcc,ch:loadChars,home:loadHome,pl:function(){loadPlayers(PL_PAGE)},ho:loadHouses,mil:loadMil,req:loadReq,chat:loadChat};
 
 async function loadHome(){
   try{

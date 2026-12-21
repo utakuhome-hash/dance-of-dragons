@@ -3838,7 +3838,7 @@ async def admin_join_approve_handler(request):
                 _c = await conn.fetchrow("SELECT character_name, epic_line, gender, house, title, location FROM character_profiles WHERE id = $1", cid)
                 _hn = await conn.fetchval("SELECT name FROM houses WHERE id = $1", h["id"])
                 if _tg and _c:
-                    _txt = _dod_epic_text(_c, _hn, cid)
+                    _txt = _dod_epic_text(_c, _hn, cid) + "\n\n⏳ حالا مینی‌اپ را باز کن؛ وقتی آماده بودی روی «🐉 شروع بازی» بزن تا لینک گروه‌ها برایت فرستاده شود."  # DODV36
                     await bot.send_message(int(_tg), _txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                         InlineKeyboardButton(text="🚪 انصراف از این کرکتر", callback_data="joinleave:%d" % cid)]]))
             except Exception as _e:
@@ -8277,6 +8277,11 @@ def create_app():
         _kn31r.add_routes(app, __import__('sys').modules[__name__])
     except Exception:
         logging.exception("knights routes failed")
+    try:  # DODV36
+        import startgame as _sg36
+        _sg36.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("startgame routes failed")
     app.router.add_get("/api/profiles", profiles_list_handler)
     app.router.add_get("/api/profiles/public", public_profiles_list_handler)
     app.router.add_get("/api/profiles/{profile_id}", profile_detail_handler)

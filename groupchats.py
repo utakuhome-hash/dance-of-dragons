@@ -140,9 +140,13 @@ async def game_running(c):
         return False
 
 async def load_players(c):
+    try:  # DODV36
+        import startgame as _sg36
+        await _sg36.ensure(c)
+    except Exception: pass
     rows = await c.fetch("""SELECT p.id, p.username, p.telegram_id, p.role, p.house_id, p.is_super_admin, p.castle_name, h.name AS house_name
                             FROM players p LEFT JOIN houses h ON h.id=p.house_id
-                            WHERE p.is_active = TRUE AND p.telegram_id IS NOT NULL""")
+                            WHERE p.is_active = TRUE AND p.telegram_id IS NOT NULL AND (p.game_started_at IS NOT NULL OR p.is_super_admin)""")
     out = []
     for r in rows:
         d = dict(r)

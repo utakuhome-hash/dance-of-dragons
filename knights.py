@@ -120,17 +120,37 @@ def todays(day):
         out.append({'key': m[0], 'diff': d, 'title': m[1], 'desc': m[2], 'win': m[3], 'lose': m[4]})
     return out
 
-def chance(diff, level, honor):
+def chance(diff, level, honor, power=0):
     base = REWARD[diff][2]
-    return min(0.95, round(base + 0.04 * int(level or 0) + 0.03 * rank_idx(honor or 0), 3))
+    return min(0.95, round(base + 0.04 * int(level or 0) + 0.03 * rank_idx(honor or 0) + 0.01 * int(power or 0), 3))
 
 def merge(into, add):
     for k, v in add.items(): into[k] = round(into.get(k, 0) + v, 4)
 
+SLOT_FA = {'weapon': 'سلاح', 'shield': 'سپر', 'head': 'کلاه‌خود', 'body': 'تن‌پوش', 'feet': 'چکمه و دستکش', 'cloak': 'شنل'}
+ITEMS = {
+    'sword':     {'name': 'شمشیر آهنیِ ساده', 'slot': 'weapon', 'price': 400, 'buffs': {'army_attack': 0.01}},
+    'crossbow':  {'name': 'کمانِ پولادیِ سبک', 'slot': 'weapon', 'price': 600, 'buffs': {'army_attack': 0.015}},
+    'shield':    {'name': 'سپرِ چوبیِ حلقه‌دار', 'slot': 'shield', 'price': 450, 'buffs': {'army_defense': 0.01, 'wall_strength': 0.005}},
+    'helm':      {'name': 'کلاه‌خودِ آهنی', 'slot': 'head', 'price': 350, 'buffs': {'army_defense': 0.01}},
+    'chainmail': {'name': 'زرهِ زنجیری', 'slot': 'body', 'price': 900, 'buffs': {'army_defense': 0.02}},
+    'jerkin':    {'name': 'جلیقه‌ی چرمی', 'slot': 'body', 'price': 300, 'buffs': {'army_upkeep': -0.01, 'training_speed': 0.005}},
+    'boots':     {'name': 'چکمه و دستکشِ چرمی', 'slot': 'feet', 'price': 300, 'buffs': {'training_speed': 0.015}},
+    'cloak':     {'name': 'شنلِ مسافر', 'slot': 'cloak', 'price': 250, 'buffs': {'trade_profit': 0.01, 'exchange_cost': -0.01}},
+}
+def item_buffs(keys):
+    t = {}
+    for k in (keys or []):
+        it = ITEMS.get(k)
+        if it: merge(t, it['buffs'])
+    return t
+
 def cap(b):
     return {k: max(-CAP, min(CAP, v)) for k, v in b.items()}
 
-DDL = ["""CREATE TABLE IF NOT EXISTS knight_profiles(player_id BIGINT PRIMARY KEY, specialty TEXT, spec_level INT NOT NULL DEFAULT 0,
+DDL = ["""CREATE TABLE IF NOT EXISTS knight_items(player_id BIGINT NOT NULL, item_key TEXT NOT NULL, equipped BOOLEAN NOT NULL DEFAULT TRUE,
+          bought_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(player_id, item_key))""",
+       """CREATE TABLE IF NOT EXISTS knight_profiles(player_id BIGINT PRIMARY KEY, specialty TEXT, spec_level INT NOT NULL DEFAULT 0,
           honor INT NOT NULL DEFAULT 0, coins BIGINT NOT NULL DEFAULT 0, ask_coins BIGINT NOT NULL DEFAULT 300,
           available BOOLEAN NOT NULL DEFAULT FALSE, blurb TEXT)""",
        """CREATE TABLE IF NOT EXISTS knight_contracts(id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, lord_player_id BIGINT NOT NULL,
@@ -153,12 +173,18 @@ async def settle(conn):
 
 async def house_buffs(conn, house_id):
     await ensure(conn); await settle(conn)
-    rows = await conn.fetch("""SELECT kp.spec_level, kp.honor, cp.character_name FROM knight_contracts c JOIN knight_profiles kp ON kp.player_id=c.knight_player_id
+    rows = await conn.fetch("""SELECT kp.spec_level, kp.honor, cp.character_name,
+                                      (SELECT array_agg(ki.item_key) FROM knight_items ki WHERE ki.player_id=c.knight_player_id AND ki.equipped) AS items
+                               FROM knight_contracts c JOIN knight_profiles kp ON kp.player_id=c.knight_player_id
                                LEFT JOIN character_profiles cp ON cp.owner_player_id=c.knight_player_id AND cp.house='شوالیه‌ها'
                                WHERE c.status='active' AND c.ends_at > NOW() AND c.house_id=$1""", int(house_id))
     tot = {}
-    for r in rows: merge(tot, sig_buffs(r['character_name'], r['spec_level'], r['honor']))
+    for r in rows:
+        merge(tot, sig_buffs(r['character_name'], r['spec_level'], r['honor'])); merge(tot, item_buffs(r['items']))
     return cap(tot)
+
+def _sum(a, b):
+    t = dict(a); merge(t, b); return t
 
 def fa_buffs(b):
     return [{'key': k, 'label': BUFF_FA.get(k, k), 'v': round(v * 100, 1)} for k, v in b.items()]
@@ -179,12 +205,13 @@ def add_routes(app, M):
         await conn.execute("INSERT INTO knight_profiles(player_id, available) VALUES($1, FALSE) ON CONFLICT DO NOTHING", pid)
         return await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1", pid)
 
-    def pub(kp, name):
+    def pub(kp, name, items=None):
+        if items is None: items = kp['items'] if 'items' in kp.keys() else []
         h = int(kp['honor']); r = rank_idx(h); sg = signature(name)
         nxt = RANKS[r + 1][0] if r + 1 < len(RANKS) else None
         return {'player_id': int(kp['player_id']), 'name': name, 'epithet': sg['epithet'], 'icon': sg['icon'], 'level': int(kp['spec_level']), 'honor': h,
                 'rank': r, 'rank_name': RANKS[r][1], 'next_honor': nxt, 'ask': int(kp['ask_coins']), 'available': bool(kp['available']), 'blurb': kp['blurb'] or '',
-                'buffs': fa_buffs(sig_buffs(name, kp['spec_level'], h)), 'base_buffs': fa_buffs(sg['buffs'])}
+                'buffs': fa_buffs(_sum(sig_buffs(name, kp['spec_level'], h), item_buffs(items))), 'items': list(items or []), 'base_buffs': fa_buffs(sg['buffs'])}
 
     async def me(request):
         p = await auth(request)
@@ -195,7 +222,8 @@ def add_routes(app, M):
             out = {'ok': True, 'ranks': [{'honor': a, 'name': b} for a, b in RANKS], 'max_per_house': MAX_PER_HOUSE, 'max_level': MAX_LEVEL}
             if kc:
                 kp = await kprofile(conn, p['id'])
-                d = pub(kp, kc['character_name']); d['coins'] = int(kp['coins']); d['upgrade_cost'] = 300 * (int(kp['spec_level']) + 1) if kp['spec_level'] < MAX_LEVEL else None
+                its = [r['item_key'] for r in await conn.fetch("SELECT item_key FROM knight_items WHERE player_id=$1 AND equipped", p['id'])]
+                d = pub(kp, kc['character_name'], its); d['coins'] = int(kp['coins']); d['upgrade_cost'] = 300 * (int(kp['spec_level']) + 1) if kp['spec_level'] < MAX_LEVEL else None
                 c = await conn.fetchrow("""SELECT c.id, c.weeks, c.wage, c.ends_at, h.name AS house FROM knight_contracts c JOIN houses h ON h.id=c.house_id
                                            WHERE c.status='active' AND c.knight_player_id=$1 AND c.ends_at > NOW() LIMIT 1""", p['id'])
                 d['contract'] = {'id': int(c['id']), 'house': c['house'], 'weeks': int(c['weeks']), 'wage': int(c['wage']), 'ends_at': c['ends_at'].isoformat()} if c else None
@@ -203,7 +231,8 @@ def add_routes(app, M):
                 return ok(out)
             out['kind'] = 'lord' if p.get('house_id') else 'none'
             if p.get('house_id'):
-                rows = await conn.fetch("""SELECT c.id, c.weeks, c.wage, c.ends_at, kp.*, cp.character_name FROM knight_contracts c
+                rows = await conn.fetch("""SELECT c.id, c.weeks, c.wage, c.ends_at, kp.*, cp.character_name,
+                    (SELECT array_agg(ki.item_key) FROM knight_items ki WHERE ki.player_id=c.knight_player_id AND ki.equipped) AS items FROM knight_contracts c
                     JOIN knight_profiles kp ON kp.player_id=c.knight_player_id
                     LEFT JOIN character_profiles cp ON cp.owner_player_id=c.knight_player_id AND cp.house=$2
                     WHERE c.status='active' AND c.ends_at > NOW() AND c.house_id=$1 ORDER BY c.ends_at""", int(p['house_id']), KNIGHT_HOUSE)
@@ -332,12 +361,13 @@ def add_routes(app, M):
             await ensure(conn)
             if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
             kp = await kprofile(conn, p['id']); day = await tehran_day(conn)
+            pw = await conn.fetchval("SELECT COUNT(*) FROM knight_items WHERE player_id=$1 AND equipped", p['id'])
             done = {r['mission_key']: r for r in await conn.fetch("SELECT * FROM knight_missions_done WHERE player_id=$1 AND day=$2", p['id'], day)}
         out = []
         for m in todays(day):
             h, c, _b = REWARD[m['diff']]; d = done.get(m['key'])
             out.append({'key': m['key'], 'title': m['title'], 'desc': m['desc'], 'diff': DIFF_FA[m['diff']], 'diff_key': m['diff'], 'honor': h, 'coins': c,
-                        'chance': int(round(100 * chance(m['diff'], kp['spec_level'], kp['honor']))),
+                        'chance': int(round(100 * chance(m['diff'], kp['spec_level'], kp['honor'], pw))),
                         'done': bool(d), 'success': (bool(d['success']) if d else None), 'text': ((m['win'] if d['success'] else m['lose']) if d else None)})
         return ok({'ok': True, 'missions': out})
 
@@ -358,7 +388,8 @@ def add_routes(app, M):
                 if await conn.fetchval("SELECT 1 FROM knight_missions_done WHERE player_id=$1 AND day=$2 AND mission_key=$3", p['id'], day, key):
                     return err('already_done', 409)
                 h, c, _b = REWARD[m['diff']]
-                win = _rnd.random() < chance(m['diff'], kp['spec_level'], kp['honor'])
+                pw = await conn.fetchval("SELECT COUNT(*) FROM knight_items WHERE player_id=$1 AND equipped", p['id'])
+                win = _rnd.random() < chance(m['diff'], kp['spec_level'], kp['honor'], pw)
                 serving = await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", p['id'])
                 gh = h if win else 0
                 gc = (int(c * (1.2 if serving else 1.0)) if win else 20)
@@ -397,7 +428,64 @@ def add_routes(app, M):
     async def dismiss(request): return await end(request, 'lord')
     async def leave(request): return await end(request, 'knight')
 
+    async def shop_list(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            kp = await kprofile(conn, p['id'])
+            own = {r['item_key']: bool(r['equipped']) for r in await conn.fetch("SELECT item_key, equipped FROM knight_items WHERE player_id=$1", p['id'])}
+        out = []
+        for k, it in ITEMS.items():
+            out.append({'key': k, 'name': it['name'], 'slot': it['slot'], 'slot_fa': SLOT_FA[it['slot']], 'price': it['price'], 'img': '/assets/kshop-%s-v1.webp' % k,
+                        'buffs': fa_buffs(it['buffs']), 'owned': k in own, 'equipped': bool(own.get(k))})
+        return ok({'ok': True, 'coins': int(kp['coins']), 'items': out})
+
+    async def shop_buy(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try: key = str((await request.json()).get('key'))
+        except Exception: return err('invalid_request', 400)
+        it = ITEMS.get(key)
+        if not it: return err('bad_item', 404)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            async with conn.transaction():
+                kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", p['id'])
+                if not kp: kp = await kprofile(conn, p['id'])
+                if await conn.fetchval("SELECT 1 FROM knight_items WHERE player_id=$1 AND item_key=$2", p['id'], key): return err('already_owned', 409)
+                if int(kp['coins']) < it['price']: return err('not_enough_coins', 409)
+                await conn.execute("UPDATE knight_profiles SET coins=coins-$2 WHERE player_id=$1", p['id'], it['price'])
+                same = [k for k, v in ITEMS.items() if v['slot'] == it['slot']]
+                await conn.execute("UPDATE knight_items SET equipped=FALSE WHERE player_id=$1 AND item_key = ANY($2::text[])", p['id'], same)
+                await conn.execute("INSERT INTO knight_items(player_id, item_key, equipped) VALUES($1,$2,TRUE)", p['id'], key)
+        return ok({'ok': True})
+
+    async def shop_equip(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        try:
+            d = await request.json(); key = str(d.get('key')); on = bool(d.get('on'))
+        except Exception: return err('invalid_request', 400)
+        it = ITEMS.get(key)
+        if not it: return err('bad_item', 404)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            if not await knight_char(conn, p['id']): return err('not_a_knight', 403)
+            async with conn.transaction():
+                if not await conn.fetchval("SELECT 1 FROM knight_items WHERE player_id=$1 AND item_key=$2", p['id'], key): return err('not_owned', 409)
+                if on:
+                    same = [k for k, v in ITEMS.items() if v['slot'] == it['slot']]
+                    await conn.execute("UPDATE knight_items SET equipped=FALSE WHERE player_id=$1 AND item_key = ANY($2::text[])", p['id'], same)
+                await conn.execute("UPDATE knight_items SET equipped=$3 WHERE player_id=$1 AND item_key=$2", p['id'], key, on)
+        return ok({'ok': True})
+
     app.router.add_get('/api/knights/me', me)
+    app.router.add_get('/api/knights/shop', shop_list)
+    app.router.add_post('/api/knights/buy', shop_buy)
+    app.router.add_post('/api/knights/equip', shop_equip)
     app.router.add_get('/api/knights/board', board)
     app.router.add_post('/api/knights/profile', setprofile)
     app.router.add_post('/api/knights/upgrade', upgrade)
