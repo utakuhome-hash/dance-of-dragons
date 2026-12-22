@@ -1580,7 +1580,7 @@ async def marriage_handler(request):
             FROM marriage_proposals mp
             JOIN character_profiles gp ON gp.id=mp.groom_profile_id
             JOIN players p ON p.id=mp.groom_player_id
-            WHERE mp.bride_player_id=$1 AND mp.status='pending'
+            WHERE mp.bride_player_id=$1 AND mp.status='pending' AND mp.bride_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1)  -- DODV43
             ORDER BY mp.created_at DESC
         """, player["id"])
         outbox = await conn.fetch("""
@@ -1589,7 +1589,7 @@ async def marriage_handler(request):
             FROM marriage_proposals mp
             JOIN character_profiles bp ON bp.id=mp.bride_profile_id
             JOIN players p ON p.id=mp.bride_player_id
-            WHERE mp.groom_player_id=$1
+            WHERE mp.groom_player_id=$1 AND mp.groom_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1)
             ORDER BY mp.created_at DESC LIMIT 50
         """, player["id"])
         marriages = await conn.fetch("""
@@ -1602,7 +1602,7 @@ async def marriage_handler(request):
             LEFT JOIN players bpl ON bpl.id=m.bride_player_id
             LEFT JOIN houses gh ON gh.id=gpl.house_id
             LEFT JOIN houses bh ON bh.id=bpl.house_id
-            WHERE m.groom_player_id=$1 OR m.bride_player_id=$1
+            WHERE (m.groom_player_id=$1 AND m.groom_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1)) OR (m.bride_player_id=$1 AND m.bride_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1))
             ORDER BY m.created_at DESC
         """, player["id"])
         gifts = await conn.fetch("""
@@ -1612,7 +1612,7 @@ async def marriage_handler(request):
             JOIN wedding_invitations wi ON wi.id=wg.invitation_id
             JOIN players p ON p.id=wg.sender_player_id
             JOIN marriages m ON m.id=wi.marriage_id
-            WHERE m.groom_player_id=$1 OR m.bride_player_id=$1
+            WHERE ((m.groom_player_id=$1 AND m.groom_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1)) OR (m.bride_player_id=$1 AND m.bride_profile_id IN (SELECT id FROM character_profiles WHERE owner_player_id=$1)))
             ORDER BY wg.created_at DESC LIMIT 200
         """, player["id"])
         invitations = await conn.fetch("""
@@ -1626,7 +1626,7 @@ async def marriage_handler(request):
             JOIN character_profiles bp ON bp.id=m.bride_profile_id
             JOIN players g ON g.id=m.groom_player_id
             JOIN players b ON b.id=m.bride_player_id
-            WHERE wi.invited_player_id=$1
+            WHERE wi.invited_player_id=$1 AND wi.created_at >= COALESCE((SELECT jr.decided_at FROM join_requests jr WHERE jr.player_id=$1 AND jr.status='approved'),'-infinity'::timestamptz)
             ORDER BY wi.created_at DESC LIMIT 100
         """, player["id"])
     def iso(row, key):
@@ -2319,7 +2319,7 @@ async def military_requests_handler(request):
             FROM military_campaigns m JOIN players s ON s.id=m.sender_player_id
             LEFT JOIN players p ON p.id=m.commander_player_id
             LEFT JOIN military_campaign_results br ON br.campaign_id=m.id
-            WHERE m.sender_player_id=$1 OR m.commander_player_id=$1
+            WHERE (m.sender_player_id=$1 OR m.commander_player_id=$1) AND m.created_at >= COALESCE((SELECT jr.decided_at FROM join_requests jr WHERE jr.player_id=$1 AND jr.status='approved'),'-infinity'::timestamptz)
             ORDER BY m.created_at DESC LIMIT 100
         """, player["id"])
     request_items = []
@@ -5568,7 +5568,7 @@ async def mail_list_handler(request):
             FROM game_letters l
             JOIN players p ON p.id = CASE WHEN $1 = 'inbox'
                 THEN l.sender_player_id ELSE l.recipient_player_id END
-            WHERE l.{column} = $2
+            WHERE l.{column} = $2 AND l.created_at >= COALESCE((SELECT jr.decided_at FROM join_requests jr WHERE jr.player_id=$2 AND jr.status='approved'),'-infinity'::timestamptz)
             ORDER BY l.created_at DESC
             LIMIT 100
             """,
@@ -5590,7 +5590,7 @@ async def mail_unread_count_handler(request):
         return json_error("unauthorized", 401)
     async with request.app["db"].acquire() as conn:
         count = await conn.fetchval(
-            "SELECT COUNT(*) FROM game_letters WHERE recipient_player_id = $1 AND read_at IS NULL",
+            "SELECT COUNT(*) FROM game_letters WHERE recipient_player_id = $1 AND read_at IS NULL AND created_at >= COALESCE((SELECT jr.decided_at FROM join_requests jr WHERE jr.player_id=$1 AND jr.status='approved'),'-infinity'::timestamptz)",
             player["id"],
         )
     return web.json_response({"ok": True, "unread_count": int(count or 0)})
