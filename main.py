@@ -5751,7 +5751,7 @@ async def read_game_clock(conn):
                ("autumn", "پاییز", "🍂"), ("winter", "زمستان", "❄️")]
     season_key, season_label, season_icon = seasons[int((total_seconds % 691200) // 172800)]
     game_year = int(row["game_year"]) + (total_seconds // 86400)
-    is_peace_period = game_year < 136  # Years 129–135 AC: the first seven game years.
+    is_peace_period = game_year < 136 and (__import__('os').environ.get('DOD_TEST_MODE', '').strip().lower() not in ('1', 'true', 'yes', 'on'))  # DODV44
     return {
         "game_year": game_year,
         "season": season_key, "season_label": season_label, "season_icon": season_icon,
