@@ -167,7 +167,19 @@ async def ensure(conn):
     for q in DDL: await conn.execute(q)
     _ready['ok'] = True
 
-async def settle(conn):
+async def settle(conn):  # DODV46
+    try:
+        await conn.execute("UPDATE knight_contracts c SET status='ended' WHERE c.status='active' AND EXISTS (SELECT 1 FROM join_requests jr WHERE jr.player_id=c.knight_player_id AND jr.status='approved' AND jr.decided_at > c.started_at)")
+        await conn.execute("UPDATE knight_offers o SET status='cancelled' WHERE o.status='pending' AND EXISTS (SELECT 1 FROM join_requests jr WHERE jr.player_id=o.knight_player_id AND jr.status='approved' AND jr.decided_at > o.created_at)")
+        await conn.execute("CREATE TABLE IF NOT EXISTS knight_migr(k TEXT PRIMARY KEY)")
+        if await conn.fetchval("INSERT INTO knight_migr(k) VALUES('v46_cole') ON CONFLICT DO NOTHING RETURNING 1"):
+            ids = [r['pid'] for r in await conn.fetch("SELECT owner_player_id AS pid FROM character_profiles WHERE owner_player_id IS NOT NULL AND house=$1 AND (character_name ILIKE '%Criston Cole%' OR character_name LIKE '%کریستن کول%')", KNIGHT_HOUSE)]
+            for pid in ids:
+                await conn.execute("UPDATE knight_contracts SET status='ended' WHERE knight_player_id=$1 AND status='active'", pid)
+                await conn.execute("UPDATE knight_offers SET status='cancelled' WHERE knight_player_id=$1 AND status='pending'", pid)
+                await conn.execute("INSERT INTO knight_profiles(player_id, available) VALUES($1, TRUE) ON CONFLICT (player_id) DO UPDATE SET available=TRUE", pid)
+    except Exception:
+        import logging; logging.exception('knights v46 cleanup')
     rows = await conn.fetch("UPDATE knight_contracts SET status='ended' WHERE status='active' AND ends_at <= NOW() RETURNING knight_player_id, weeks")
     for r in rows:
         await conn.execute("UPDATE knight_profiles SET honor = honor + $2, available = TRUE WHERE player_id=$1", r['knight_player_id'], 10 * int(r['weeks']))
