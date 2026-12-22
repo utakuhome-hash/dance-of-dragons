@@ -1,3 +1,4 @@
+# DODV42
 # DODV41
 import asyncio
 import json
@@ -2376,6 +2377,27 @@ async def military_campaign_create_handler(request):
         if kind=="hero" and int(profile["warfare"] or 0)<70: return json_error("commander_not_qualified")
         commander_id=profile["owner_player_id"] or player["id"]; commander_name=profile["character_name"]
     status="pending_commander" if kind=="external" else ("awaiting_destination" if not target else "dispatched")
+    _mp42 = None; _comp42 = None  # DODV42
+    try:
+        import march as _mr42
+        _comp42 = _mr42.clean_comp(data, count)
+    except ValueError as _e42:
+        return web.json_response({"ok": False, "error": str(_e42), "message": _mr42.ERR_FA.get(str(_e42), "")}, status=400)
+    except Exception:
+        logging.exception("march comp"); _mr42 = None
+    if _mr42 and target:
+        try:
+            async with request.app["db"].acquire() as _c42:
+                _mp42 = await _mr42.make_plan(_c42, __import__("sys").modules[__name__], player["id"], player.get("house_id"), target, _comp42)
+        except ValueError as _e42:
+            if str(_e42) == "twins_bridge_closed":
+                return web.json_response({"ok": False, "error": "twins_bridge_closed", "message": _mr42.ERR_FA["twins_bridge_closed"]}, status=409)
+            _mp42 = None
+        except Exception:
+            logging.exception("march plan"); _mp42 = None
+        if _mp42 and not data.get("confirmed"):
+            _mp42["ok"] = False; _mp42["error"] = "confirmation_required"
+            return web.json_response(_mp42, status=409)
     async with request.app["db"].acquire() as conn:
         row=await conn.fetchrow("""
             INSERT INTO military_campaigns
@@ -2385,6 +2407,15 @@ async def military_campaign_create_handler(request):
             RETURNING id,status,target,mission,troop_count,commander_name
         """,player["id"],player.get("house_id"),commander_id,profile_id,commander_name,kind,
              target,target_by_commander,mission,count,status)
+    try:  # DODV42
+        if _mr42:
+            async with request.app["db"].acquire() as _c42:
+                await _mr42.ensure(_c42)
+                await _c42.execute("UPDATE military_campaigns SET composition=$2::jsonb WHERE id=$1", row["id"], json.dumps(_comp42))
+                if row["status"] == "dispatched":
+                    await _mr42.stamp(_c42, __import__("sys").modules[__name__], row["id"])
+    except Exception:
+        logging.exception("march stamp")
     try:
         import newsdesk as _nd  # DODNEWS
         if row["status"]=="dispatched": _nd.fire_campaign(row["id"], "declared")
@@ -2409,6 +2440,13 @@ async def military_campaign_respond_handler(request):
             RETURNING id,status,target,mission,troop_count
         """,decision,campaign_id,player["id"])
     if not row: return json_error("request_not_found_or_already_answered",404)
+    if row["status"]=="dispatched":
+        try:  # DODV42
+            import march as _mr42
+            async with request.app["db"].acquire() as _c42:
+                await _mr42.stamp(_c42, __import__("sys").modules[__name__], row["id"])
+        except Exception:
+            logging.exception("march stamp")
     try:
         import newsdesk as _nd  # DODNEWS
         if row["status"]=="dispatched": _nd.fire_campaign(row["id"], "declared")
@@ -2431,6 +2469,12 @@ async def military_campaign_destination_handler(request):
             RETURNING id,status,target,mission,troop_count
         """,target,campaign_id,player["id"])
     if not row: return json_error("campaign_not_waiting_for_destination",404)
+    try:  # DODV42
+        import march as _mr42
+        async with request.app["db"].acquire() as _c42:
+            await _mr42.stamp(_c42, __import__("sys").modules[__name__], row["id"])
+    except Exception:
+        logging.exception("march stamp")
     try:
         import newsdesk as _nd  # DODNEWS
         if True: _nd.fire_campaign(row["id"], "declared")
@@ -8287,6 +8331,11 @@ def create_app():
         _sg36.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("startgame routes failed")
+    try:  # DODV42
+        import march as _mr42r
+        _mr42r.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("march routes failed")
     app.router.add_get("/api/profiles", profiles_list_handler)
     app.router.add_get("/api/profiles/public", public_profiles_list_handler)
     app.router.add_get("/api/profiles/{profile_id}", profile_detail_handler)
