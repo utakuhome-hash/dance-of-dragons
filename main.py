@@ -5243,6 +5243,11 @@ async def _ensure_army_audit(conn):
     _ARMY_AUDIT_READY = True
 
 
+SIEGE_COSTS = {"battering_ram": {"wood": 150, "iron": 20, "coins": 50}, "ladder": {"wood": 5, "coins": 20},  # DODV52
+               "catapult": {"wood": 100, "iron": 40, "coins": 120}, "siege_tower": {"wood": 450, "iron": 60, "coins": 180},
+               "ballista": {"wood": 350, "iron": 80, "coins": 200}, "trebuchet": {"wood": 450, "iron": 100, "coins": 300}}
+
+
 def _army_payment_issues(old_state, new_resources, new_as):
     old_as = old_state.get("army_state")
     if not isinstance(old_as, dict):
@@ -5289,6 +5294,11 @@ def _army_payment_issues(old_state, new_resources, new_as):
     issues = []
     for k, cost in SHIP_COSTS.items():
         built = cnt(nf.get(k)) - cnt(of.get(k))
+        if built > 0:
+            addneed(cost, built)
+    _os, _ns = old_as.get("siegeEquipment") or {}, new_as.get("siegeEquipment") or {}
+    for k, cost in SIEGE_COSTS.items():
+        built = cnt(_ns.get(k)) - cnt(_os.get(k))
         if built > 0:
             addneed(cost, built)
     if cnt(nf.get("silence")) > 1:
