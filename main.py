@@ -6951,6 +6951,12 @@ async def my_house_state_update_handler(request):
             if not current_updated_at or not expected_updated_at or expected_updated_at != current_updated_at.isoformat():
                 return (__import__("logging").warning("PUT_STATE_STALE player=%s expected=%s current=%s", player.get("id"), expected_updated_at, current_updated_at.isoformat() if current_updated_at else None) or json_error("stale_house_state", 409))
             current = _json_object(row["game_state"])
+            if player.get("role") not in ("house_leader", "admin"):  # DODV48: شروع ساخت‌وساز فقط رهبر
+                _oq = current.get("queue") if isinstance(current.get("queue"), list) else []
+                _on = [str(q.get("name")) for q in _oq if isinstance(q, dict)]
+                for _q in incoming["queue"]:
+                    if not isinstance(_q, dict) or str(_q.get("name")) not in _on or len(incoming["queue"]) > len(_oq):
+                        return json_error("build_forbidden", 403)
             if "army_state" in incoming:
                 _iss = _army_payment_issues(current, incoming["resources"], incoming["army_state"])
                 if _iss:
