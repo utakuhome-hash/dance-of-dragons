@@ -3878,6 +3878,11 @@ async def admin_join_approve_handler(request):
                 await conn.execute("UPDATE players SET username = COALESCE($1, username) WHERE id = $2", new_name, pl["id"])
             await conn.execute("UPDATE character_profiles SET owner_player_id = $1, updated_at = NOW() WHERE id = $2", pl["id"], cid)
             await conn.execute("UPDATE join_requests SET status = 'approved', character_id = $1, decided_at = NOW() WHERE id = $2", cid, rid)
+            try:  # DODV47: کرکتر جدید = دکمه‌ی «شروع بازی» دوباره
+                async with conn.transaction():
+                    await conn.execute("UPDATE players SET game_started_at = NULL WHERE id = $1", pl["id"])
+            except Exception:
+                pass
             await conn.execute(
                 "UPDATE join_requests SET status = 'rejected', note = $1, decided_at = NOW() WHERE status = 'pending' AND character_id = $2 AND id <> $3",
                 "این کرکتر به بازیکن دیگری داده شد؛ کرکتر دیگری انتخاب کن.", cid, rid)

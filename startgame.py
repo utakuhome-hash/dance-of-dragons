@@ -18,6 +18,10 @@ async def ensure(conn):
         await conn.execute("UPDATE players SET game_started_at=NOW() WHERE house_id IS NOT NULL AND game_started_at IS NULL")
     _ready['ok'] = True
 
+async def _safe_send(bot, tid, text):  # DODV47
+    try: await asyncio.wait_for(bot.send_message(tid, text), 20)
+    except Exception as ex: log.info('notify: %r', ex)
+
 def add_routes(app, M):
     ok = web.json_response; err = M.json_error
 
@@ -76,7 +80,7 @@ def add_routes(app, M):
                 try:
                     bot = getattr(M, 'bot', None)
                     if bot and p.get('telegram_id'):
-                        await bot.send_message(int(p['telegram_id']), '🐉 فرمان شروع ثبت شد. بازی هنوز رسماً آغاز نشده؛ به‌محض آغاز، لینک گروه‌ها برایت فرستاده می‌شود.')
+                        asyncio.ensure_future(_safe_send(bot, int(p['telegram_id']), '🐉 فرمان شروع ثبت شد. بازی هنوز رسماً آغاز نشده؛ به‌محض آغاز، لینک گروه‌ها برایت فرستاده می‌شود.'))  # DODV47
                 except Exception as ex: log.info('notify: %r', ex)
         return ok({'ok': True, 'running': run})
 
