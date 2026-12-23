@@ -493,9 +493,17 @@ async def _dod_eff_role(pool, role, house_id, pid):  # DODV49
     try:
         import re as _re
         async with pool.acquire() as _c:
-            _t = await _c.fetchval("SELECT title FROM character_profiles WHERE owner_player_id = $1 LIMIT 1", pid)
-        if _t and _re.match(r"\s*(لرد|لیدی|Lord\b|Lady\b|King\b|Queen\b|پادشاه|ملکه|حاکم)", str(_t), _re.I):
-            return "house_leader"
+            _r = await _c.fetchrow(
+                "SELECT cp.character_name, cp.title, COALESCE(NULLIF(p.castle_name, ''), h.castle) AS castle "
+                "FROM character_profiles cp JOIN players p ON p.id = cp.owner_player_id "
+                "LEFT JOIN houses h ON h.id = p.house_id WHERE cp.owner_player_id = $1 LIMIT 1", pid)
+        if _r:
+            if _r["title"] and _re.match(r"\s*(لرد|لیدی|Lord\b|Lady\b|King\b|Queen\b|پادشاه|ملکه|حاکم)", str(_r["title"]), _re.I):
+                return "house_leader"
+            _roster = TRAVEL_CHARACTER_ROSTER.get(canonical_travel_castle(_r["castle"]) or "", [])  # DODV50
+            _en = lambda x: str(x or "").split("|")[-1].strip().lower()
+            if _roster and _en(_roster[0]) == _en(_r["character_name"]):
+                return "house_leader"
     except Exception:
         pass
     return role
@@ -1466,6 +1474,19 @@ async def character_travel_update_handler(request):
         return json_error("unknown_character")
     if not player.get("is_super_admin") and player_castle != home_castle:
         return json_error("forbidden", 403)
+    if not player.get("is_super_admin"):  # DODV50: هر کس فقط سفرِ کرکتر خودش
+        _en = character_name.split("|")[-1].strip().lower()
+        async with request.app["db"].acquire() as _c:
+            _own = await _c.fetch("SELECT lower(character_name) AS n, owner_player_id AS o FROM character_profiles WHERE owner_player_id IS NOT NULL")
+        _mine = _other = False
+        for _r in _own:
+            if _r["n"].split("|")[-1].strip() == _en:
+                if _r["o"] == player["id"]:
+                    _mine = True
+                else:
+                    _other = True
+        if not _mine and (_other or player.get("role") != "house_leader"):
+            return json_error("travel_own_character_only", 403)
     async with request.app["db"].acquire() as conn:
         if destination == home_castle:
             await conn.execute(
