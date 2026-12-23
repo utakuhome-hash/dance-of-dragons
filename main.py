@@ -487,6 +487,20 @@ def get_bearer_token(request):
     return header[7:].strip() or None
 
 
+async def _dod_eff_role(pool, role, house_id, pid):  # DODV49
+    if role != "player" or not house_id:
+        return role
+    try:
+        import re as _re
+        async with pool.acquire() as _c:
+            _t = await _c.fetchval("SELECT title FROM character_profiles WHERE owner_player_id = $1 LIMIT 1", pid)
+        if _t and _re.match(r"\s*(لرد|لیدی|Lord\b|Lady\b|King\b|Queen\b|پادشاه|ملکه|حاکم)", str(_t), _re.I):
+            return "house_leader"
+    except Exception:
+        pass
+    return role
+
+
 async def get_authenticated_player(request):
     token = get_bearer_token(request)
     if not token:
@@ -512,7 +526,10 @@ async def get_authenticated_player(request):
                 "UPDATE player_sessions SET last_seen_at=NOW() WHERE session_token_hash=$1",
                 token_hash,
             )
-    return dict(row) if row else None
+    _d = dict(row) if row else None
+    if _d and _d.get("role") == "player" and _d.get("house_id"):  # DODV49
+        _d["role"] = await _dod_eff_role(request.app["db"], _d["role"], _d["house_id"], _d["id"])
+    return _d
 
 
 async def require_super_admin(request):
@@ -665,7 +682,7 @@ async def auth_handler(request):
             "id": player["id"],
             "username": player["username"],
             "telegram_id": player["telegram_id"],
-            "role": player["role"],
+            "role": await _dod_eff_role(request.app["db"], player["role"], player["house_id"], player["id"]),
             "house_id": player["house_id"],
             "castle_name": player["castle_name"],
             "house_name": player["house_name"],
