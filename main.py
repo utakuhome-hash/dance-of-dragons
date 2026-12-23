@@ -8385,6 +8385,11 @@ def create_app():
         _mr42r.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("march routes failed")
+    try:  # DODV51
+        import market as _mk51
+        _mk51.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("market routes failed")
     app.router.add_get("/api/profiles", profiles_list_handler)
     app.router.add_get("/api/profiles/public", public_profiles_list_handler)
     app.router.add_get("/api/profiles/{profile_id}", profile_detail_handler)
