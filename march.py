@@ -121,15 +121,30 @@ def clean_comp(data, count):
     if sum(out.values()) != int(count): raise ValueError('composition_mismatch')
     return out
 
-def plan(origin, target, comp, M=None):
+def plan(origin, target, comp, M=None, via=None):  # DODV55
     """برنامه‌ی حرکت. خطا: ValueError(کد)"""
     o = resolve(origin, M); t = resolve(target, M)
     if not o: raise ValueError('origin_unknown')
     if not t: raise ValueError('target_unknown')
     if o == t: raise ValueError('same_castle')
-    r = shortest(o, t)
-    if not r: raise ValueError('no_route')
-    path, legs = r
+    if via:
+        names = []
+        for v in via:
+            nm = resolve(v, M)
+            if not nm: raise ValueError('via_unknown')
+            names.append(nm)
+        seq = [o] + names + [t]
+        if len(set(seq)) != len(seq): raise ValueError('via_repeat')
+        g = graph(); path = [o]; legs = []
+        for a, b in zip(seq, seq[1:]):
+            es = [x for x in g.get(a, []) if x[0] == b]
+            if not es: raise ValueError('via_not_adjacent')
+            e = min(es, key=lambda x: x[1])
+            legs.append((a, b, e[1], e[2])); path.append(b)
+    else:
+        r = shortest(o, t)
+        if not r: raise ValueError('no_route')
+        path, legs = r
     total = sum(comp.values()) or 1
     size = 1.0 / (1.0 + total / 3000.0)
     kinds = [k for k in comp if comp[k] > 0]
@@ -155,7 +170,7 @@ _ready = {'ok': False}
 async def ensure(conn):
     if _ready['ok']: return
     for col, typ in (('composition', 'JSONB'), ('route', 'JSONB'), ('origin', 'VARCHAR(150)'),
-                     ('departed_at', 'TIMESTAMPTZ'), ('arrives_at', 'TIMESTAMPTZ'), ('travel_seconds', 'INTEGER')):
+                     ('via', 'JSONB'), ('departed_at', 'TIMESTAMPTZ'), ('arrives_at', 'TIMESTAMPTZ'), ('travel_seconds', 'INTEGER')):
         await conn.execute("ALTER TABLE military_campaigns ADD COLUMN IF NOT EXISTS %s %s" % (col, typ))
     _ready['ok'] = True
 
@@ -183,10 +198,10 @@ async def twins_blocked(conn, house_id):
     if not p: return False
     return bool(p['mode'] == 'all' or (house_id and int(house_id) in set(int(x) for x in (p['blocked_house_ids'] or []))))
 
-async def make_plan(conn, M, player_id, house_id, target, comp):
+async def make_plan(conn, M, player_id, house_id, target, comp, via=None):
     o = await origin_of(conn, M, player_id, house_id)
     if not o: raise ValueError('origin_unknown')
-    pl = plan(o, target, comp, M)
+    pl = plan(o, target, comp, M, via)
     if pl['via_twins'] and await twins_blocked(conn, house_id):
         raise ValueError('twins_bridge_closed')
     return pl
@@ -198,19 +213,24 @@ ERR_FA = {
     'no_route': 'مسیر زمینی یا دریایی به این مقصد وجود ندارد.',
     'twins_bridge_closed': 'پل تویینز برای خاندان شما بسته است؛ لشکر نمی‌تواند عبور کند.',
     'invalid_composition': 'ترکیب نیروها نامعتبر است.',
+    'via_unknown': 'یکی از قلعه‌های میان‌راه روی نقشه شناخته نشد.',
+    'via_repeat': 'قلعه‌ی میان‌راه تکراری است یا برابر مبدأ/مقصد است.',
+    'via_not_adjacent': 'مسیر منطقی نیست؛ هر قلعه باید با قلعه‌ی قبلی راه مستقیم داشته باشد.',
     'composition_mismatch': 'مجموع ترکیب نیروها با تعداد سرباز یکی نیست.',
 }
 
 async def stamp(conn, M, cid):
     """زمان حرکت و رسیدن را برای لشکرکشیِ dispatched ثبت می‌کند (اگر مقصد روی نقشه باشد)."""
     await ensure(conn)
-    r = await conn.fetchrow("SELECT id, sender_player_id, sender_house_id, target, troop_count, composition FROM military_campaigns WHERE id=$1", cid)
+    r = await conn.fetchrow("SELECT id, sender_player_id, sender_house_id, target, troop_count, composition, via FROM military_campaigns WHERE id=$1", cid)
     if not r or not r['target']: return None
     comp = r['composition']
     if isinstance(comp, str): comp = json.loads(comp)
     if not comp: comp = {'infantry': int(r['troop_count'])}
     try:
-        pl = await make_plan(conn, M, r['sender_player_id'], r['sender_house_id'], r['target'], comp)
+        via = r['via']
+        if isinstance(via, str): via = json.loads(via)
+        pl = await make_plan(conn, M, r['sender_player_id'], r['sender_house_id'], r['target'], comp, via or None)
     except ValueError as e:
         log.info('march stamp skipped: %s', e); return None
     await conn.execute("""UPDATE military_campaigns SET route=$2::jsonb, origin=$3, departed_at=NOW(),
@@ -244,6 +264,7 @@ def add_routes(app, Mod):
             count = int(data.get('count') or 0)
             target = str(data.get('target') or '').strip()
             comp = clean_comp(data, count)
+            via = data.get('waypoints'); via = [str(x).strip()[:150] for x in via][:25] if isinstance(via, list) else None
         except ValueError as e:
             return web.json_response({'ok': False, 'error': str(e), 'message': ERR_FA.get(str(e), 'ورودی نامعتبر است.')}, status=400)
         except Exception:
@@ -251,7 +272,7 @@ def add_routes(app, Mod):
         if count < 1 or not target: return err('invalid_request')
         async with request.app['db'].acquire() as conn:
             try:
-                pl = await make_plan(conn, Mod, p['id'], p.get('house_id'), target, comp)
+                pl = await make_plan(conn, Mod, p['id'], p.get('house_id'), target, comp, via)
             except ValueError as e:
                 return web.json_response({'ok': False, 'error': str(e), 'message': ERR_FA.get(str(e), 'مسیر محاسبه نشد.')}, status=400)
         pl['ok'] = True
@@ -288,5 +309,16 @@ def add_routes(app, Mod):
             out.append(item)
         return ok({'ok': True, 'now': (now or __import__('datetime').datetime.now(__import__('datetime').timezone.utc)).isoformat(), 'marches': out})
 
+    async def adjacency(request):
+        p = await Mod.get_authenticated_player(request)
+        if not p or not p.get('is_active'): return err('unauthorized', 401)
+        adj = {a: [[b, 1 if s else 0] for b, d, s in v] for a, v in graph().items()}
+        async with request.app['db'].acquire() as conn:
+            o = await origin_of(conn, Mod, p['id'], p.get('house_id'))
+        return ok({'ok': True, 'adj': adj, 'origin': o})
+
+    app.router.add_get('/api/march/adjacency', adjacency)
     app.router.add_post('/api/military/route-preview', preview)
     app.router.add_get('/api/map/marches', feed)
+
+# DODV55

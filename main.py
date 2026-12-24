@@ -2423,11 +2423,15 @@ async def military_campaign_create_handler(request):
         return web.json_response({"ok": False, "error": str(_e42), "message": _mr42.ERR_FA.get(str(_e42), "")}, status=400)
     except Exception:
         logging.exception("march comp"); _mr42 = None
+    _via42 = data.get("waypoints") if isinstance(data, dict) else None  # DODV55
+    _via42 = [str(_x).strip()[:150] for _x in _via42][:25] if isinstance(_via42, list) else None
     if _mr42 and target:
         try:
             async with request.app["db"].acquire() as _c42:
-                _mp42 = await _mr42.make_plan(_c42, __import__("sys").modules[__name__], player["id"], player.get("house_id"), target, _comp42)
+                _mp42 = await _mr42.make_plan(_c42, __import__("sys").modules[__name__], player["id"], player.get("house_id"), target, _comp42, _via42)
         except ValueError as _e42:
+            if str(_e42).startswith("via_"):
+                return web.json_response({"ok": False, "error": str(_e42), "message": _mr42.ERR_FA.get(str(_e42), "")}, status=400)
             if str(_e42) == "twins_bridge_closed":
                 return web.json_response({"ok": False, "error": "twins_bridge_closed", "message": _mr42.ERR_FA["twins_bridge_closed"]}, status=409)
             _mp42 = None
@@ -2449,7 +2453,7 @@ async def military_campaign_create_handler(request):
         if _mr42:
             async with request.app["db"].acquire() as _c42:
                 await _mr42.ensure(_c42)
-                await _c42.execute("UPDATE military_campaigns SET composition=$2::jsonb WHERE id=$1", row["id"], json.dumps(_comp42))
+                await _c42.execute("UPDATE military_campaigns SET composition=$2::jsonb, via=$3::jsonb WHERE id=$1", row["id"], json.dumps(_comp42), json.dumps(_via42 or []))
                 if row["status"] == "dispatched":
                     await _mr42.stamp(_c42, __import__("sys").modules[__name__], row["id"])
     except Exception:
