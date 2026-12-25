@@ -1400,6 +1400,40 @@ def canonical_travel_castle(value):
     return None
 
 
+async def _my_travel_chars(request, player):  # DODV68
+    try:
+        async with request.app["db"].acquire() as c:
+            rows = await c.fetch("SELECT character_name FROM character_profiles WHERE owner_player_id = $1", player["id"])
+        return [str(r["character_name"]).split("|")[-1].strip().lower() for r in rows]
+    except Exception:
+        return []
+
+
+async def court_knights_handler(request):  # DODV68
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    out = []
+    async with request.app["db"].acquire() as conn:
+        try:
+            rows = await conn.fetch(
+                """SELECT cp.character_name, pl.telegram_id, k.castle, k.hname
+                   FROM character_profiles cp LEFT JOIN players pl ON pl.id = cp.owner_player_id
+                   LEFT JOIN LATERAL (
+                     SELECT COALESCE(NULLIF(lp.castle_name, ''), h.castle) AS castle, h.name AS hname
+                     FROM knight_contracts c JOIN houses h ON h.id = c.house_id
+                     LEFT JOIN players lp ON lp.id = c.lord_player_id
+                     WHERE c.knight_player_id = cp.owner_player_id AND c.status = 'active' AND c.ends_at > NOW()
+                     ORDER BY c.id DESC LIMIT 1) k ON TRUE
+                   WHERE cp.house = $1""", "شوالیه‌ها")
+        except Exception:
+            rows = await conn.fetch(
+                "SELECT cp.character_name, pl.telegram_id, NULL AS castle, NULL AS hname FROM character_profiles cp LEFT JOIN players pl ON pl.id = cp.owner_player_id WHERE cp.house = $1", "شوالیه‌ها")
+    for r in rows:
+        out.append({"name": r["character_name"], "telegram_id": r["telegram_id"], "castle": r["castle"], "house": r["hname"]})
+    return web.json_response({"ok": True, "knights": out})
+
+
 async def character_travel_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -1446,6 +1480,7 @@ async def character_travel_handler(request):
         "ok": True,
         "castle_name": castle,
         "can_travel": can_travel,
+        "my_characters": await _my_travel_chars(request, player),
         "destinations": list(TRAVEL_CASTLE_ALIASES.keys()),
         "court_members": [item for item in arrivals if item["court_member"]],
         "guests": [item for item in arrivals if not item["court_member"]],
@@ -1486,7 +1521,7 @@ async def character_travel_update_handler(request):
                     _mine = True
                 else:
                     _other = True
-        if not _mine and (_other or player.get("role") != "house_leader"):
+        if not _mine:  # DODV68: فقط ادمین دیگران را سفر می‌دهد
             return json_error("travel_own_character_only", 403)
     async with request.app["db"].acquire() as conn:
         if destination == home_castle:
@@ -8441,6 +8476,7 @@ def create_app():
     app.router.add_get("/api/court/appointments", court_appointments_handler)
     app.router.add_put("/api/court/appointments", court_appointment_update_handler)
     app.router.add_get("/api/court/travel", character_travel_handler)
+    app.router.add_get("/api/court/knights", court_knights_handler)
     app.router.add_put("/api/court/travel", character_travel_update_handler)
     app.router.add_post("/api/family/members/{player_id}", family_add_member_handler)
     app.router.add_delete("/api/family/members/{player_id}", family_remove_member_handler)
