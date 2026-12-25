@@ -201,7 +201,59 @@ def add_routes(app, M):
                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)""", lid, kind, l['item_name'], qty, price, seller, buyer, p['id'])
         return web.json_response({'ok': True, 'remaining': left, 'total': total})
 
+
+    async def mk_overview(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            offers = await conn.fetch("""SELECT item_name, COALESCE(kind,'sell') AS kind, MIN(unit_price) AS lo, MAX(unit_price) AS hi,
+                COUNT(*) AS n, SUM(COALESCE(remaining, quantity)) AS q FROM market_listings
+                WHERE status='active' AND COALESCE(remaining, quantity) > 0 GROUP BY item_name, COALESCE(kind,'sell')""")
+            days = await conn.fetch("""SELECT item_name, (created_at AT TIME ZONE 'UTC')::date AS d,
+                SUM(quantity * unit_price)::float / NULLIF(SUM(quantity), 0) AS avgp, SUM(quantity) AS q
+                FROM market_trades WHERE created_at > NOW() - INTERVAL '30 days' GROUP BY item_name, d ORDER BY d""")
+            last = await conn.fetch("SELECT DISTINCT ON (item_name) item_name, unit_price FROM market_trades ORDER BY item_name, created_at DESC")
+        out = {}
+        def slot(n):
+            return out.setdefault(n, {'sell_lo': None, 'sell_n': 0, 'sell_q': 0, 'buy_hi': None, 'buy_n': 0, 'buy_q': 0, 'last': None, 'series': [], 'avg7': None, 'vol7': 0})
+        for r in offers:
+            s = slot(r['item_name'])
+            if r['kind'] == 'buy': s['buy_hi'] = int(r['hi']); s['buy_n'] = int(r['n']); s['buy_q'] = int(r['q'] or 0)
+            else: s['sell_lo'] = int(r['lo']); s['sell_n'] = int(r['n']); s['sell_q'] = int(r['q'] or 0)
+        import datetime
+        cut = datetime.date.today() - datetime.timedelta(days=7)
+        for r in days:
+            s = slot(r['item_name']); s['series'].append({'d': r['d'].isoformat(), 'p': round(float(r['avgp'] or 0), 1)})
+            if r['d'] >= cut:
+                s['vol7'] += int(r['q'] or 0); s.setdefault('_w', 0.0); s['_w'] += float(r['avgp'] or 0) * int(r['q'] or 0)
+        for r in last: slot(r['item_name'])['last'] = int(r['unit_price'])
+        for s in out.values():
+            w = s.pop('_w', 0.0)
+            if s['vol7'] > 0: s['avg7'] = round(w / s['vol7'], 1)
+        return web.json_response({'ok': True, 'items': out})
+
+    async def mk_history(request):
+        p = await auth(request)
+        if not p: return err('unauthorized', 401)
+        if not p.get('house_id'): return web.json_response({'ok': True, 'trades': []})
+        me = int(p['house_id'])
+        async with request.app['db'].acquire() as conn:
+            await ensure(conn)
+            rows = await conn.fetch("""SELECT t.item_name, t.quantity, t.unit_price, t.seller_house_id, t.buyer_house_id, t.created_at,
+                sh.name AS sname, bh.name AS bname FROM market_trades t
+                LEFT JOIN houses sh ON sh.id = t.seller_house_id LEFT JOIN houses bh ON bh.id = t.buyer_house_id
+                WHERE t.seller_house_id = $1 OR t.buyer_house_id = $1 ORDER BY t.created_at DESC LIMIT 40""", me)
+        out = []
+        for r in rows:
+            bought = int(r['buyer_house_id'] or 0) == me
+            out.append({'item_name': r['item_name'], 'qty': int(r['quantity']), 'price': int(r['unit_price']), 'side': 'buy' if bought else 'sell',
+                        'other': (r['sname'] if bought else r['bname']) or '—', 'at': r['created_at'].isoformat()})
+        return web.json_response({'ok': True, 'trades': out})
+
     app.router.add_get('/api/mk/list', mk_list)
+    app.router.add_get('/api/mk/overview', mk_overview)
+    app.router.add_get('/api/mk/history', mk_history)
     app.router.add_post('/api/mk/create', mk_create)
     app.router.add_post('/api/mk/{lid}/cancel', mk_cancel)
     app.router.add_post('/api/mk/{lid}/trade', mk_trade)
