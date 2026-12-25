@@ -42,6 +42,7 @@ TRADE_GOODS = {
     "ادویه", "آهن سیاه", "نمک",
     "ابریشم", "شیشه", "چرم", "فولاد", "عاج", "روغن زیتون", "رنگ‌دانه",
 }
+TRADE_CONTRACT_GOODS = TRADE_GOODS | {"سکه"}  # DODV66
 
 HOUSE_SEEDS = [
     [
@@ -5357,7 +5358,7 @@ async def trade_contract_create_handler(request):
         return json_error("invalid_contract")
     if recipient_house_id <= 0 or recipient_house_id == int(player["house_id"]):
         return json_error("invalid_recipient_house")
-    if offered_item not in TRADE_GOODS or requested_item not in TRADE_GOODS:
+    if offered_item not in TRADE_CONTRACT_GOODS or requested_item not in TRADE_CONTRACT_GOODS or offered_item == requested_item:
         return json_error("invalid_contract_item")
     if not (1 <= offered_quantity <= 1000000000 and 1 <= requested_quantity <= 1000000000):
         return json_error("invalid_contract_quantity")
@@ -6567,7 +6568,7 @@ async def _settle_trade_contracts(conn, game_year):
 
     item_keys = {
         "چوب": "wood", "سنگ": "stone", "آهن": "iron", "غذا": "food",
-        "اسب جنگی": "warhorses", "خز": "fur", "پشم": "wool",
+        "اسب جنگی": "warhorses", "خز": "fur", "پشم": "wool", "سکه": "coins",
         "شراب": "wine", "ادویه": "spice", "گیاه دارویی": "herbs", "نمک": "salt", "آهن سیاه": "blackIron",
         **ESSOS_GOODS_FA,
     }
