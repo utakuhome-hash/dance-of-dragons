@@ -4655,7 +4655,7 @@ async def trade_houses_handler(request):
     if not player or not player["is_active"]:
         return json_error("unauthorized", 401)
     async with request.app["db"].acquire() as conn:
-        rows = await conn.fetch("SELECT id, name FROM houses WHERE id <> COALESCE($1, 0) ORDER BY name", player.get("house_id"))
+        rows = await conn.fetch("SELECT id, name FROM houses WHERE id <> COALESCE($1, 0) AND name NOT IN ('کارگیل', 'شوالیه‌ها') ORDER BY name", player.get("house_id"))  # DODV67
     return web.json_response({"ok": True, "houses": [dict(r) for r in rows]})
 
 
