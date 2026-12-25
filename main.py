@@ -5596,6 +5596,158 @@ async def espionage_infiltrate_handler(request):
     })
 
 
+SPY_MIN = {"letters": 10, "army": 20, "fleet": 30}  # DODV69
+
+
+async def _spy_tables(conn):  # DODV69
+    await conn.execute("""CREATE TABLE IF NOT EXISTS spy_op_log (
+        player_id BIGINT NOT NULL, op VARCHAR(20) NOT NULL, castle VARCHAR(150) NOT NULL,
+        day DATE NOT NULL DEFAULT CURRENT_DATE, PRIMARY KEY (player_id, op, castle, day))""")
+    await conn.execute("""CREATE TABLE IF NOT EXISTS spy_dossiers (
+        id BIGSERIAL PRIMARY KEY, player_id BIGINT NOT NULL, op VARCHAR(20) NOT NULL, castle VARCHAR(150) NOT NULL,
+        title VARCHAR(200) NOT NULL, lines JSONB NOT NULL DEFAULT '[]'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+
+
+def _spy_chance(op, level):  # DODV69
+    if op == "cleanse":
+        return 70
+    return min(95, 50 + int(round(int(level) * 0.45)))
+
+
+async def spy_ops_handler(request):  # DODV69
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    async with request.app["db"].acquire() as conn:
+        rank = await player_spy_rank(conn, player)
+        if not rank:
+            return json_error("forbidden", 403)
+        await _spy_tables(conn)
+        today = await conn.fetchval("SELECT CURRENT_DATE")
+        used = await conn.fetch("SELECT op, castle FROM spy_op_log WHERE player_id=$1 AND day=CURRENT_DATE", player["id"])
+        dossiers = await conn.fetch(
+            "SELECT id, op, castle, title, lines, created_at FROM spy_dossiers WHERE player_id=$1 ORDER BY id DESC LIMIT 40",
+            player["id"])
+        own = (player.get("castle_name") or "").strip()
+        if not own and player.get("house_id"):
+            own = (await conn.fetchval("SELECT castle FROM houses WHERE id=$1", player["house_id"]) or "").strip()
+    out = []
+    for d in dossiers:
+        ln = d["lines"]
+        if isinstance(ln, str):
+            try:
+                ln = json.loads(ln)
+            except Exception:
+                ln = []
+        out.append({"id": int(d["id"]), "op": d["op"], "castle": d["castle"], "title": d["title"],
+                    "lines": ln, "created_at": d["created_at"].isoformat()})
+    return web.json_response({
+        "ok": True, "rank": rank, "today": today.isoformat(), "own_castle": own,
+        "used": [[u["op"], u["castle"]] for u in used], "dossiers": out, "min": SPY_MIN,
+    })
+
+
+async def spy_run_handler(request):  # DODV69
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    try:
+        data = await request.json()
+        op = str(data.get("op") or "").strip()
+        castle_in = str(data.get("castle_name") or "").strip()
+    except Exception:
+        return json_error("invalid_request")
+    if op not in ("letters", "army", "fleet", "cleanse") or len(castle_in) > 150:
+        return json_error("invalid_op")
+    async with request.app["db"].acquire() as conn:
+        rank = await player_spy_rank(conn, player)
+        if not rank:
+            return json_error("forbidden", 403)
+        await _spy_tables(conn)
+        if op == "cleanse":
+            castle_in = (player.get("castle_name") or "").strip()
+            if not castle_in and player.get("house_id"):
+                castle_in = (await conn.fetchval("SELECT castle FROM houses WHERE id=$1", player["house_id"]) or "").strip()
+            if not castle_in:
+                return json_error("no_own_castle", 409)
+        target = await conn.fetchrow(
+            """SELECT castle_name FROM (
+                   SELECT NULLIF(trim(castle), '') AS castle_name FROM houses
+                   UNION SELECT NULLIF(trim(castle_name), '') AS castle_name FROM players
+               ) c WHERE lower(castle_name) = lower($1) LIMIT 1""", castle_in)
+        if not target:
+            return json_error("castle_not_found", 404)
+        castle = target["castle_name"]
+        level = int(await conn.fetchval("SELECT level FROM spy_infiltration WHERE lower(castle_name)=lower($1)", castle) or 0)
+        if op in SPY_MIN and level < SPY_MIN[op]:
+            return web.json_response({"ok": False, "error": "need_infiltration", "need": SPY_MIN[op], "level": level}, status=409)
+        if op == "cleanse" and level <= 0:
+            return web.json_response({"ok": False, "error": "nothing_to_cleanse"}, status=409)
+        got = await conn.fetchval(
+            "INSERT INTO spy_op_log (player_id, op, castle) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING 1",
+            player["id"], op, castle)
+        if not got:
+            return json_error("attempt_already_used_today", 409)
+        success = random.random() * 100 < _spy_chance(op, level)
+        lines, title, new_level = [], "", level
+        if op == "cleanse":
+            title = "پاکسازی دربار"
+            if success:
+                new_level = max(0, level - 15)
+                await conn.execute("UPDATE spy_infiltration SET level=$2, updated_at=NOW() WHERE lower(castle_name)=lower($1)", castle, new_level)
+                lines = ["چند خدمتکار مشکوک بازجویی شدند.", "سطح نفوذ بیگانگان در قلعه‌ی شما کاهش یافت."]
+            else:
+                lines = ["بازجویی‌ها به جایی نرسید؛ نفوذی‌ها هنوز در قلعه‌اند."]
+        elif success:
+            err = (100 - level) / 200.0
+            fz = lambda n: max(0, int(round(n * random.uniform(1 - err, 1 + err) / 10.0)) * 10)
+            if op == "letters":
+                title = "شنود پیک‌ها"
+                n = int(await conn.fetchval(
+                    "SELECT COUNT(*) FROM spy_tracked_letters WHERE lower(target_castle)=lower($1) AND detected_at > NOW() - interval '7 days'", castle) or 0)
+                lines = ["در هفته‌ی گذشته %d نامه از این قلعه ردگیری شده است." % n]
+            elif op == "army":
+                title = "شمارش سپاه"
+                hid = await conn.fetchval("SELECT id FROM houses WHERE lower(trim(castle))=lower($1) ORDER BY id LIMIT 1", castle)
+                snap = await conn.fetchval("SELECT snapshot FROM house_army_snapshots WHERE house_id=$1", hid) if hid else None
+                if isinstance(snap, str):
+                    try:
+                        snap = json.loads(snap)
+                    except Exception:
+                        snap = None
+                troops = (snap or {}).get("troops") or []
+                names = {"inf": "پیاده", "cav": "سوار", "arc": "کماندار", "siege": "محاصره"}
+                total, cats = 0, {}
+                for t in troops:
+                    c = int(t.get("count") or 0)
+                    total += c
+                    k = str(t.get("category") or "")
+                    cats[k] = cats.get(k, 0) + c
+                if total <= 0:
+                    lines = ["نشانی از سپاه آماده‌ای در این قلعه نیافتید."]
+                else:
+                    lines = ["شمار تقریبی سپاه: حدود %d نفر" % fz(total)]
+                    for k, v in cats.items():
+                        if v > 0:
+                            lines.append("%s: حدود %d" % (names.get(k, "سایر"), fz(v)))
+            else:
+                title = "ردگیری کاروان‌های دریایی"
+                hid = await conn.fetchval("SELECT id FROM houses WHERE lower(trim(castle))=lower($1) ORDER BY id LIMIT 1", castle)
+                n = 0
+                try:
+                    n = int(await conn.fetchval(
+                        "SELECT COUNT(*) FROM sea_voyages WHERE house_id=$1 AND status='sailing' AND return_at > NOW()", hid) or 0) if hid else 0
+                except Exception:
+                    n = 0
+                lines = ["%d کاروان دریایی این خاندان اکنون در راه است." % n] if n else ["کاروان دریایی فعالی دیده نشد."]
+            await conn.execute("INSERT INTO spy_dossiers (player_id, op, castle, title, lines) VALUES ($1,$2,$3,$4,$5::jsonb)",
+                               player["id"], op, castle, title, json.dumps(lines, ensure_ascii=False))
+        else:
+            title = {"letters": "شنود پیک‌ها", "army": "شمارش سپاه", "fleet": "ردگیری کاروان‌های دریایی"}[op]
+            lines = ["مأمور بی‌خبر برگشت یا لو رفت؛ این بار چیزی به دست نیامد."]
+    return web.json_response({"ok": True, "success": bool(success), "title": title, "lines": lines, "level": new_level, "castle": castle})
+
+
 async def admin_mail_letters_handler(request):
     admin, error = await require_super_admin(request)
     if error is not None:
@@ -8540,6 +8692,8 @@ def create_app():
     app.router.add_delete("/api/market/listings/{listing_id}", market_cancel_listing_handler)
     app.router.add_get("/api/espionage", espionage_overview_handler)
     app.router.add_post("/api/espionage/infiltrate", espionage_infiltrate_handler)
+    app.router.add_get("/api/spy/ops", spy_ops_handler)
+    app.router.add_post("/api/spy/run", spy_run_handler)
     app.router.add_get("/api/mail/players", mail_players_handler)
     app.router.add_get("/api/admin/mail", admin_mail_letters_handler)
     app.router.add_get("/api/mail", mail_list_handler)
