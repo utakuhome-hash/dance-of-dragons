@@ -5454,23 +5454,24 @@ async def trade_contract_respond_handler(request):
 
 
 
-async def player_spy_rank(conn, player):
+async def player_spy_rank(conn, player):  # DODV71
     """Resolve espionage access from current court appointments, never client claims."""
-    rows = await conn.fetch(
-        """
-        SELECT DISTINCT ca.post_key
-        FROM court_appointments ca
-        LEFT JOIN character_profiles cp
-          ON lower(trim(cp.character_name)) = lower(trim(ca.appointee_name))
-        WHERE ca.post_key IN ('whispers', 'spymaster')
-          AND (
-              lower(trim(ca.appointee_name)) = lower(trim($1))
-              OR cp.owner_player_id = $2
-          )
-        """,
-        player["username"], player["id"],
-    )
-    keys = {row["post_key"] for row in rows}
+    def _parts(v):
+        out = set()
+        for p in str(v or "").replace("\u200c", " ").split("|"):
+            p = " ".join(p.lower().split())
+            if p:
+                out.add(p)
+        return out
+    mine = _parts(player["username"])
+    try:
+        chars = await conn.fetch("SELECT character_name FROM character_profiles WHERE owner_player_id = $1", player["id"])
+    except Exception:
+        chars = []
+    for c in chars:
+        mine |= _parts(c["character_name"])
+    rows = await conn.fetch("SELECT post_key, appointee_name FROM court_appointments WHERE post_key IN ('whispers', 'spymaster')")
+    keys = {r["post_key"] for r in rows if _parts(r["appointee_name"]) & mine}
     return "spymaster" if "whispers" in keys else ("house_spy" if "spymaster" in keys else None)
 
 
