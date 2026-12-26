@@ -2094,4 +2094,162 @@ window.dodThemeOpen=open;
 </script>
 <style id="dodnavfix">html body #gameShell nav.nav{grid-template-rows:62px!important;grid-auto-rows:62px!important;gap:4px!important;padding:7px 5px calc(7px + env(safe-area-inset-bottom,0px))!important;height:auto!important}html body #gameShell nav.nav.nav-expanded{grid-template-rows:repeat(2,62px) 30px!important;grid-auto-rows:62px!important}html body #gameShell nav.nav > button[data-page]{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:3px!important;height:62px!important;min-height:62px!important;max-height:62px!important;padding:5px 1px 4px!important;overflow:hidden!important;border-radius:14px!important;border:1px solid #6e5532!important;background:linear-gradient(165deg,#3a2e22 0%,#1b1612 62%,#120f0d 100%)!important;box-shadow:inset 0 1px 0 rgba(255,226,160,.14),0 3px 8px rgba(0,0,0,.45)!important}html body #gameShell nav.nav > button[data-page].active{border-color:#e8c879!important;background:linear-gradient(165deg,#6a4b27 0%,#2b2117 70%,#1a1410 100%)!important;box-shadow:inset 0 0 0 1px rgba(245,217,139,.35),0 0 14px rgba(211,166,80,.35),0 3px 8px rgba(0,0,0,.5)!important}html body #gameShell nav.nav > button[data-page] img.nav-icon,html body #gameShell nav.nav > button[data-page] .nav-art,html body #gameShell nav.nav > button[data-page] .nav-emoji,html body #gameShell nav.nav > button[data-page] i{display:block!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important;max-width:34px!important;max-height:34px!important;flex:0 0 34px!important;border-radius:9px!important;object-fit:contain!important;background-color:transparent!important;filter:drop-shadow(0 2px 3px rgba(0,0,0,.7))!important}html body #gameShell nav.nav > button[data-page] i{background-size:cover!important;background-position:center!important}html body #gameShell nav.nav > button[data-page] .nav-emoji{display:block!important;overflow:hidden!important;font-size:0!important}html body #gameShell nav.nav > button[data-page].active img.nav-icon,html body #gameShell nav.nav > button[data-page].active .nav-emoji,html body #gameShell nav.nav > button[data-page].active i{transform:translateY(-1px) scale(1.07)!important;filter:drop-shadow(0 0 6px rgba(255,219,132,.6))!important}html body #gameShell nav.nav > button[data-page] > span:not(.nav-emoji){display:block!important;width:100%!important;max-width:100%!important;flex:0 0 auto!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;text-align:center!important;font:700 9px/1.25 Tahoma,Arial,sans-serif!important;color:#ecd9ab!important;text-shadow:0 1px 2px #000!important}html body #gameShell nav.nav > button[data-page].active > span:not(.nav-emoji){color:#fff0c4!important}html body #gameShell nav.nav > button.nav-expand-toggle{height:30px!important;min-height:30px!important;max-height:30px!important;border-radius:10px!important;font:700 10px Tahoma,Arial,sans-serif!important}html body #gameShell nav.nav.nav-expanded > button.nav-expand-toggle{grid-column:1/-1!important}html body .shell:has(> nav.nav.nav-expanded){padding-bottom:calc(172px + env(safe-area-inset-bottom,0px))!important}html body .shell:has(> nav.nav.nav-expanded) > .frame-wrap > .frame{height:calc(100dvh - 66px - 172px - env(safe-area-inset-bottom,0px))!important}html body #gameShell nav.nav:not(.nav-expanded) > button[data-page]:nth-of-type(n+8){display:none!important}html body #gameShell nav.nav:not(.nav-expanded) > button[data-page] > span:not(.nav-emoji){font-size:8px!important}html body #gameShell nav.nav > button#septNavBtn[style*="display:none"],html body #gameShell nav.nav > button#septNavBtn[style*="display: none"]{display:none!important}html body #gameShell nav.nav > button#spyNavBtn[style*="display:none"],html body #gameShell nav.nav > button#spyNavBtn[style*="display: none"]{display:none!important}/*DODV70*/</style>
 <style id="dodknightonly">body.dod-knight-only nav.nav > button:not([data-page="knights"]){display:none!important}body.dod-knight-only nav.nav .nav-expand-toggle{display:none!important}body.dod-knight-only nav.nav{grid-template-columns:1fr!important;max-width:120px;margin:0 auto}</style>
-</body></html>
+<style id="dgdcss">#dgd{position:fixed;inset:0;z-index:2147483000;display:none;direction:rtl;font-family:Vazirmatn,Tahoma,sans-serif}
+#dgd.on{display:block}
+#dgd .shade{position:absolute;inset:0;background:rgba(4,3,2,.74)}
+#dgd .spot{position:absolute;border-radius:14px;box-shadow:0 0 0 9999px rgba(4,3,2,.74),0 0 0 2px #f0cd7c,0 0 22px 4px rgba(240,205,124,.7);pointer-events:none;transition:all .35s ease;animation:dgp 1.6s ease-in-out infinite}
+@keyframes dgp{50%{box-shadow:0 0 0 9999px rgba(4,3,2,.74),0 0 0 3px #fff0c0,0 0 30px 8px rgba(240,205,124,.9)}}
+#dgd .shade.hide{display:none}
+#dgd .cw{position:absolute;left:0;width:132px;height:196px;pointer-events:none;transition:bottom .3s,top .3s}
+#dgd .cw img{width:100%;height:100%;object-fit:contain;object-position:bottom;filter:drop-shadow(0 8px 14px #000a);animation:dgf 3.2s ease-in-out infinite}
+#dgd .cw .fb{width:100%;height:100%;display:grid;place-items:end center;font-size:84px;filter:drop-shadow(0 8px 14px #000a)}
+@keyframes dgf{50%{transform:translateY(-5px)}}
+#dgd .bub{position:absolute;right:10px;left:128px;padding:13px 14px 12px;border-radius:18px;background:linear-gradient(160deg,#2b2014,#15100b);border:1.5px solid #d6ad59;box-shadow:0 12px 30px #000c;color:#f1e6cf;transition:top .3s,bottom .3s}
+#dgd .bub .nm{font-size:11px;color:#b9a47c;margin-bottom:2px}
+#dgd .bub b{display:block;font-size:15px;color:#f3cf86;margin-bottom:5px}
+#dgd .bub p{margin:0 0 11px;font-size:13px;line-height:2;color:#eadfc6}
+#dgd .bar{display:flex;align-items:center;gap:6px}
+#dgd .dots{display:flex;gap:3px;flex:1;flex-wrap:wrap}
+#dgd .dots i{width:6px;height:6px;border-radius:50%;background:#4a3a24}#dgd .dots i.on{background:#f0cd7c}
+#dgd button{font:800 12.5px Vazirmatn,Tahoma;border-radius:11px;padding:8px 14px;cursor:pointer;border:1px solid #d6ad59;color:#fff0cf;background:linear-gradient(160deg,#7a5a24,#432f12)}
+#dgd button.g{background:transparent;color:#b9a47c;border-color:#4a3a24}
+#dgd button[disabled]{opacity:.35}
+#dgd .x{position:absolute;top:8px;left:10px;padding:2px 8px!important;font-size:11px!important;background:transparent!important;border-color:#4a3a24!important;color:#9a875f!important}
+#dgmenu-help{display:block}
+</style><script>/*DODGUIDE*/(function(){
+ if(window.__dodGuide)return;window.__dodGuide=1;
+ var NAME='میرا';
+ var POSES={wave:1,point:1,explain:1,happy:1,warn:1,think:1,read:1};
+ var $=function(s,r){return (r||document).querySelector(s)};
+ var view=function(){return document.getElementById('view')};
+ function doc(){try{return view().contentDocument}catch(e){return null}}
+ function go(p){var b=$('.nav button[data-page="'+p+'"]');if(b)b.click()}
+ function curPage(){var a=$('.nav button.active');return a?a.getAttribute('data-page'):''}
+ // spec: css | 'text:…' (در iframe) | 'nav:page' | 'sh:css' (در پوسته)
+ function find(spec){if(!spec)return null;var d;
+  if(spec.indexOf('nav:')===0)return $('.nav button[data-page="'+spec.slice(4)+'"]');
+  if(spec.indexOf('sh:')===0)return $(spec.slice(3));
+  d=doc();if(!d)return null;
+  if(spec.indexOf('text:')===0){var t=spec.slice(5),best=null,bl=1e9;[].forEach.call(d.querySelectorAll('button,.tab,h2,h3,summary,label,.card,.panel,section,.op,.f74m'),function(e){var x=(e.textContent||'').replace(/\s+/g,' ');if(x.indexOf(t)>=0&&x.length<bl&&e.offsetParent!==null){best=e;bl=x.length}});return best}
+  try{var e=d.querySelector(spec);return e&&e.offsetParent!==null?e:null}catch(x){return null}}
+ function rectOf(el,spec){var r=el.getBoundingClientRect();if(spec.indexOf('nav:')===0||spec.indexOf('sh:')===0)return r;var f=view().getBoundingClientRect();return {left:r.left+f.left,top:r.top+f.top,width:r.width,height:r.height,right:r.right+f.left,bottom:r.bottom+f.top}}
+ var T={
+ intro:[
+  {pose:'wave',t:'خوش آمدی، سرورم!',x:'من '+NAME+'ام، شاگرد ماستر و نگهبان کلاغ‌های دربار. می‌خواهم در چند دقیقه همه‌ی بخش‌های بازی را نشانت بدهم. هر وقت خواستی، «رد کردن» را بزن.'},
+  {pose:'point',s:'sh:#dodhud',t:'انبار خاندان',x:'این ردیف بالا منابع توست: سکه، غذا، چوب، سنگ، آهن و کالاهای ویژه. فلش قرمز یا سبز کنار هر کدام یعنی در سال بیشتر خرج می‌شود یا بیشتر درمی‌آید. با فلش پایین، جزئیات بیشتری می‌بینی.'},
+  {pose:'explain',s:'sh:#dodseason',t:'فصل و سال',x:'اینجا فصل و سال فعلی بازی است. تولید و رویدادها با گذر سال‌ها پیش می‌روند و ساعت بازی برای همه‌ی خاندان‌ها مشترک است.'},
+  {pose:'point',s:'sh:#dodmenu',t:'منوی حساب',x:'این دکمه منوی حساب توست. راهنمای بازی، یعنی من، هم همین‌جاست؛ اگر چیزی یادت رفت، بیا اینجا.'},
+  {pose:'explain',s:'sh:nav.nav',t:'نوار بخش‌ها',x:'همه‌ی بخش‌های بازی در این نوار پایین‌اند. با دکمه‌ی «بیشتر» بقیه‌ی بخش‌ها هم باز می‌شوند. حالا یکی‌یکی معرفی‌شان می‌کنم.'},
+  {pose:'point',s:'nav:dashboard',t:'داشبورد',x:'خلاصه‌ی حال خاندانت: انبار، رضایت مردم، وضعیت نظامی، اعضا و درخواست‌های در انتظار.'},
+  {pose:'point',s:'nav:rumors',t:'شایعه',x:'شایعه‌ای ناشناس بنویس و زمزمه‌های وستروس را بخوان. گاهی یک شایعه از یک شمشیر کاری‌تر است.'},
+  {pose:'point',s:'nav:family',t:'خاندان',x:'اعضا، منصب‌ها، اجازه‌ی مصرف منابع، شجره‌نامه و آزادکارهایت اینجا مدیریت می‌شوند.'},
+  {pose:'point',s:'nav:map',t:'نقشه',x:'نقشه‌ی وستروس با قلعه‌ها و مرزها. می‌توانی بزرگ‌نمایی کنی و دنبال متحد و دشمن بگردی.'},
+  {pose:'point',s:'nav:workshop',t:'کارگاه',x:'ساخت ادوات محاصره (دژکوب، منجنیق، برج…)، کشتی‌سازی و آهنگری.'},
+  {pose:'point',s:'nav:buildings',t:'ساخت‌وساز',x:'ساختمان‌های خاندان را بساز و ارتقا بده؛ هر ساختمان تولید یا توان تازه‌ای می‌آورد.'},
+  {pose:'point',s:'nav:court',t:'دربار',x:'دربار قلعه‌ها: میهمانان، شورای قلعه، ازدواج و مراسم، و تالار نجواها برای جاسوس‌ها.'},
+  {pose:'point',s:'nav:army',t:'پادگان',x:'آموزش پیاده، سوار و کماندار، دیدن ناوگان و ادوات و گزارش کل ارتش.'},
+  {pose:'point',s:'nav:market',t:'بازار',x:'آگهی بخر و بفروش. کالاها را در قفسه ببین و تاریخچه‌ی معاملاتت را در دفتر بخوان.'},
+  {pose:'point',s:'nav:economy',t:'اقتصاد',x:'گنجینه، تولید سالانه‌ی هر کالا و قراردادهای تجاری با خاندان‌های دیگر.'},
+  {pose:'point',s:'nav:profiles',t:'پروفایل',x:'پروفایل شخصیت‌های تو و دیگران.'},
+  {pose:'point',s:'nav:shop',t:'شاپ',x:'تالار قهرمانان و آهنگری اشرافی؛ قهرمان بخر و نیروی خاندانت را بالا ببر.'},
+  {pose:'happy',t:'تمام شد!',x:'برای توضیح دقیق‌تر هر بخش، همان بخش را باز کن، منو را بزن و «راهنمای این بخش» را انتخاب کن. من همین‌جا هستم.'}],
+ dashboard:[
+  {pose:'explain',t:'داشبورد',x:'این صفحه همه‌چیز را یک‌جا نشان می‌دهد.'},
+  {pose:'point',s:'text:رضایت مردم',t:'رضایت مردم',x:'اگر رضایت مردم پایین بیاید، خطر شورش بالا می‌رود. غذا، امنیت و مالیات روی آن اثر دارند.'},
+  {pose:'point',s:'text:وضعیت نظامی',t:'وضعیت نظامی',x:'شمار سربازان آماده و وضعیت ارتش خاندانت.'},
+  {pose:'point',s:'text:اعضای خاندان',t:'اعضا و وظایف',x:'اعضای خاندان و کارهایشان. درخواست‌های آموزش و ازدواج هم پایین‌تر منتظر تأیید توست.'}],
+ rumors:[
+  {pose:'explain',t:'شایعات وستروس',x:'اینجا زمزمه‌های قلمرو را می‌خوانی و شایعه‌ی خودت را هم می‌نویسی.'},
+  {pose:'point',s:'text:شایعه‌ای تازه بنویس',t:'نوشتن شایعه',x:'متن را بنویس و «انتشار ناشناس شایعه» را بزن؛ نام تو فاش نمی‌شود.'},
+  {pose:'point',s:'text:زمزمه‌های منتشرشده',t:'زمزمه‌ها',x:'شایعه‌های منتشرشده اینجاست. برای دیدن تازه‌ترین‌ها، «تازه‌سازی فهرست» را بزن.'}],
+ family:[
+  {pose:'explain',t:'خاندان',x:'قلب خاندان تو. چهار تب دارد.'},
+  {pose:'point',s:'.f74t',t:'تب‌ها',x:'اعضا، نقش‌ها، شجره‌نامه و آزادکارها. با لمس هر تب، آن بخش باز می‌شود.'},
+  {pose:'point',s:'.f74m',t:'کارت عضو',x:'هر عضو منصب‌هایش را نشان می‌دهد. رهبر می‌تواند با کلید «اجازه‌ی مصرف منابع» تعیین کند عضو بتواند از انبار خرج کند یا نه، و عضو را اخراج کند.'},
+  {pose:'warn',t:'نکته',x:'رهبر و خزانه‌دار همیشه اجازه‌ی مصرف دارند. اگر اجازه‌ی عضوی را ببری، ساخت‌وساز و خرج منابع او رد می‌شود.'}],
+ map:[
+  {pose:'explain',t:'نقشه‌ی وستروس',x:'قلعه‌ها و مرزهای قلمرو را اینجا می‌بینی.'},
+  {pose:'point',s:'text:بزرگ‌نمایی',t:'بزرگ‌نمایی',x:'با دکمه‌های بزرگ‌نمایی و کوچک‌نمایی، نقشه را نزدیک یا دور کن. «بازنشانی نما» همه را به حالت اول برمی‌گرداند.'},
+  {pose:'warn',t:'ابزارهای ویرایش',x:'«جابه‌جایی قلعه‌ها» و «ترسیم مرزها» ابزار ویرایش نقشه‌اند و برای مدیران بازی هستند.'}],
+ workshop:[
+  {pose:'explain',t:'کارگاه',x:'سه بخش دارد: کارگاه ادوات، کشتی‌سازی و آهنگری.'},
+  {pose:'point',s:'text:کارگاه ادوات',t:'ادوات محاصره',x:'دژکوب، نردبان محاصره، منجنیق، برج محاصره، بالیستا و ترِبوشه. برای هر کدام مواد لازم نوشته شده.'},
+  {pose:'point',s:'text:کشتی‌سازی',t:'کشتی‌سازی',x:'از قایق ترابری تا کشتی پرچم‌دار. ناوگان برای تجارت و جنگ دریایی لازم است.'},
+  {pose:'point',s:'text:آهنگری',t:'آهنگری',x:'سلاح و تجهیزات سربازانت را اینجا می‌سازی.'}],
+ buildings:[
+  {pose:'explain',t:'ساخت‌وساز',x:'هر ساختمان سطحی دارد و ارتقایش تولید یا توان بیشتری می‌دهد.'},
+  {pose:'point',s:'text:ساخت',t:'ساخت و ارتقا',x:'روی «ساخت» یا «ارتقا» بزن. صف ساخت محدود است و مواد لازم از انبار کم می‌شود.'},
+  {pose:'warn',t:'«باز نشده»',x:'ساختمانی که «باز نشده» است، هنوز شرطش را نداری. شرط را که برآورده کنی، باز می‌شود.'}],
+ knights:[
+  {pose:'explain',t:'تالار شوالیه‌ها',x:'شوالیه‌های آزاد را اینجا می‌بینی و می‌توانی برای خاندانت استخدامشان کنی. شوالیه‌ی استخدام‌شده در دربار خاندان تو دیده می‌شود و در «آزادکارها»ی صفحه‌ی خاندان هم هست.'}],
+ court:[
+  {pose:'explain',t:'دربار',x:'دربار قلعه‌ی تو؛ سه چهار تب بالا دارد.'},
+  {pose:'point',s:'#c67t',t:'تب‌ها',x:'دربار (افراد و میهمانان)، شورا (منصب‌ها)، ازدواج، و نجواها که فقط برای جاسوس‌هاست.'},
+  {pose:'point',s:'text:میهمانان',t:'میهمانان',x:'مسافران و میهمانانی که در قلعه‌ی تو هستند. دکمه‌ی سفر فقط برای شخصیت خودت یا مدیر بازی فعال است.'},
+  {pose:'warn',t:'منصب‌ها',x:'منصب‌ها، مثل رئیس جاسوسان، از صفحه‌ی «خاندان» ← «نقش‌ها» تعیین می‌شوند و دسترسی‌های ویژه می‌دهند.'}],
+ army:[
+  {pose:'explain',t:'پادگان',x:'مرکز ارتش خاندان.'},
+  {pose:'point',s:'text:آموزش سرباز',t:'آموزش سرباز',x:'نوع سرباز (پیاده، سواره، کماندار) و تعدادش را انتخاب کن و «آموزش» را بزن. آموزش زمان می‌برد و از انبار خرج می‌کند.'},
+  {pose:'point',s:'text:گزارش ارتش',t:'گزارش ارتش',x:'شمار هر نوع سرباز، ناوگان و ادوات در یک نگاه.'},
+  {pose:'warn',t:'جاسوس‌ها',x:'جاسوس‌های دشمن می‌توانند شمار سپاهت را تقریباً بشمارند؛ برای پاکسازی از تالار نجواها کمک بگیر.'}],
+ market:[
+  {pose:'explain',t:'بازار',x:'خرید و فروش کالا بین بازیکنان.'},
+  {pose:'point',s:'text:قفسه',t:'قفسه‌ی کالا',x:'کالاهای موجود برای خرید، با فیلتر مواد پایه و کالای ویژه.'},
+  {pose:'point',s:'text:آگهی‌های من',t:'آگهی‌های من',x:'آگهی‌هایی که خودت گذاشته‌ای. می‌توانی لغو کنی.'},
+  {pose:'point',s:'text:دفتر معاملات',t:'دفتر معاملات',x:'تاریخچه‌ی همه‌ی خرید و فروش‌هایت.'},
+  {pose:'point',s:'text:ثبت آگهی',t:'ثبت آگهی',x:'کالا، تعداد و قیمت را بنویس تا برای فروش بگذاری.'}],
+ economy:[
+  {pose:'explain',t:'اقتصاد',x:'سه تب دارد.'},
+  {pose:'point',s:'text:گنجینه',t:'گنجینه',x:'موجودی هر کالا و تغییر سالانه‌اش. روی هر کالا بزن تا جزئیات بیاید.'},
+  {pose:'point',s:'text:تولید سالانه',t:'تولید سالانه',x:'هر ساختمان چقدر تولید می‌کند و ارتقای بعدی چه سودی دارد. اگر غذا کم باشد هشدار می‌بینی.'},
+  {pose:'point',s:'text:قراردادها',t:'قراردادها',x:'با خاندان‌های دیگر قرارداد تجاری ببند؛ کالا یا حتی سکه بده و بگیر.'}],
+ profiles:[
+  {pose:'explain',t:'پروفایل',x:'اطلاعات شخصیت‌هایت و دیگران. برای برگشت به فهرست، «بازگشت به فهرست» را بزن.'}],
+ shop:[
+  {pose:'explain',t:'شاپ',x:'تالار قهرمانان وستروس.'},
+  {pose:'point',s:'text:قهرمانان',t:'قهرمانان',x:'هر قهرمان توان و جزئیات خودش را دارد. «مشاهده جزئیات» را بزن، بعد تصمیم بگیر.'},
+  {pose:'point',s:'text:آهنگری اشرافی',t:'آهنگری اشرافی',x:'تجهیزات ویژه برای ارتش و قهرمان‌هایت.'}],
+ spy:[
+  {pose:'explain',t:'تالار نجواها',x:'فقط جاسوس‌های منصوب این‌جا را می‌بینند.'},
+  {pose:'point',s:'#chips',t:'قلعه‌ی هدف',x:'قلعه‌ای را انتخاب کن. نوار هر کدام سطح نفوذ تو در آن قلعه است.'},
+  {pose:'point',s:'#ops',t:'عملیات‌ها',x:'اول «کاشتن جاسوس» را بزن تا نفوذ بسازی؛ روزی یک بار و ۳۵٪ شانس. با نفوذ بیشتر، شنود پیک‌ها (۱۰٪)، شمارش سپاه (۲۰٪) و ردگیری کاروان (۳۰٪) باز می‌شوند.'},
+  {pose:'point',s:'text:دوسیه‌ها',t:'دوسیه‌ها',x:'گزارش عملیات موفق اینجا ذخیره می‌شود.'},
+  {pose:'warn',t:'پاکسازی',x:'عملیات «پاکسازی» نفوذ دشمنان در قلعه‌ی خودت را کم می‌کند.'}]
+ };
+ var ORDER=['intro'];
+ var el={},S=null;
+ function build(){if(el.root)return;var r=document.createElement('div');r.id='dgd';
+  r.innerHTML='<div class="shade"></div><div class="spot" style="display:none"></div><div class="cw"></div><div class="bub"><button class="x" data-a="x">رد کردن</button><div class="nm">'+NAME+' · راهنمای دربار</div><b></b><p></p><div class="bar"><div class="dots"></div><button class="g" data-a="p">قبلی</button><button data-a="n">بعدی</button></div></div>';
+  document.body.appendChild(r);el.root=r;el.shade=$('.shade',r);el.spot=$('.spot',r);el.cw=$('.cw',r);el.bub=$('.bub',r);
+  r.addEventListener('click',function(e){var a=e.target.getAttribute&&e.target.getAttribute('data-a');if(a==='n')step(1);else if(a==='p')step(-1);else if(a==='x')stop(true)})}
+ function pose(p){p=POSES[p]?p:'explain';el.cw.innerHTML='<img alt="" src="/assets/guide-'+p+'.png">';var im=$('img',el.cw);im.onerror=function(){el.cw.innerHTML='<div class="fb">🪶</div>'}}
+ function place(rect){var H=window.innerHeight,nav=$('nav.nav'),nb=nav?nav.getBoundingClientRect().height:0,top=false;
+  if(rect){var cy=rect.top+rect.height/2;top=cy>H*0.5}
+  var bubH=el.bub.offsetHeight||170;
+  if(top){var tp=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--dodtop'))||110;el.cw.style.bottom='';el.cw.style.top=(tp+6)+'px';el.bub.style.bottom='';el.bub.style.top=(tp+14)+'px'}
+  else{el.cw.style.top='';el.cw.style.bottom=(nb+4)+'px';el.bub.style.top='';el.bub.style.bottom=(nb+14)+'px'}}
+ function show(st){var s=st.s,node=s?find(s):null;
+  el.root.classList.add('on');$('b',el.bub).textContent=st.t;$('p',el.bub).textContent=st.x;pose(st.pose);
+  $('.dots',el.bub).innerHTML=S.steps.map(function(_,i){return '<i class="'+(i===S.i?'on':'')+'"></i>'}).join('');
+  $('[data-a=p]',el.bub).disabled=S.i===0;$('[data-a=n]',el.bub).textContent=S.i===S.steps.length-1?'پایان':'بعدی';
+  if(node){try{node.scrollIntoView({block:'center'})}catch(e){}
+   setTimeout(function(){var r=rectOf(node,s),pad=6;el.spot.style.cssText='display:block;left:'+(r.left-pad)+'px;top:'+(r.top-pad)+'px;width:'+(r.width+pad*2)+'px;height:'+(r.height+pad*2)+'px';el.shade.classList.add('hide');place(r)},s.indexOf('nav:')===0||s.indexOf('sh:')===0?30:380)}
+  else{el.spot.style.display='none';el.shade.classList.remove('hide');place(null)}}
+ function step(d){var n=S.i+d;if(n>=S.steps.length){stop(true);return}if(n<0)return;S.i=n;show(S.steps[S.i])}
+ function stop(done){if(el.root)el.root.classList.remove('on');if(done&&S&&S.key==='intro'){try{localStorage.setItem('dod_guide_intro','1')}catch(e){}}S=null}
+ function start(key){var steps=T[key];if(!steps)return;build();S={key:key,steps:steps,i:0};
+  var m=$('header.mast');if(m)m.classList.remove('menuopen');
+  if(key!=='intro'&&curPage()!==key){go(key);setTimeout(function(){show(steps[0])},700)}else show(steps[0])}
+ window.dodGuide={start:start,tours:T};
+ function addMenu(){var bar=document.getElementById('dodAccountStrip');if(!bar||bar.querySelector('.dgm'))return;
+  var last=bar.lastElementChild;function mkb(txt,fn){var b=document.createElement('button');b.type='button';b.className='dgm';b.textContent=txt;b.onclick=function(e){e.stopPropagation();fn()};bar.insertBefore(b,last)}
+  mkb('📖 راهنمای بازی با '+NAME,function(){start('intro')});
+  mkb('❓ راهنمای این بخش',function(){var p=curPage();if(T[p])start(p);else start('intro')})}
+ var mo=null;function watch(){var bar=document.getElementById('dodAccountStrip');if(!bar){setTimeout(watch,800);return}addMenu();if(mo)mo.disconnect();mo=new MutationObserver(function(){if(!bar.querySelector('.dgm'))addMenu()});mo.observe(bar,{childList:true})}
+ watch();
+ // اجرای خودکار بار اول
+ var tries=0;(function first(){tries++;var g=document.getElementById('gameShell');var ok=g&&g.style.display!=='none'&&$('nav.nav')&&document.getElementById('dodhud')&&!document.getElementById('dodhud').hidden;
+  var done='';try{done=localStorage.getItem('dod_guide_intro')}catch(e){}
+  if(done)return;if(ok){setTimeout(function(){if(!S)start('intro')},1200);return}if(tries<60)setTimeout(first,1000)})();
+})();
+</script></body></html>
