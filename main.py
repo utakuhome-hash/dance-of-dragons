@@ -5549,7 +5549,7 @@ async def espionage_infiltrate_handler(request):
         return json_error("invalid_castle_name")
     async with request.app["db"].acquire() as conn:
         rank = await player_spy_rank(conn, player)
-        if rank != "spymaster":
+        if not rank:  # DODV72
             return json_error("forbidden", 403)
         async with conn.transaction():
             target = await conn.fetchrow(
