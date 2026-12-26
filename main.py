@@ -2197,6 +2197,92 @@ async def family_handler(request):
     })
 
 
+async def _fam_tables(conn):  # DODV74
+    await conn.execute("""CREATE TABLE IF NOT EXISTS house_member_perms (
+        player_id BIGINT PRIMARY KEY, can_use_resources BOOLEAN NOT NULL DEFAULT TRUE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""")
+
+
+async def family_overview_handler(request):  # DODV74
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return web.json_response({"ok": True, "house": None, "members": [], "knights": [], "candidates": [], "can_manage": False})
+    hid = player["house_id"]
+    async with request.app["db"].acquire() as conn:
+        await _fam_tables(conn)
+        house = await conn.fetchrow("SELECT id, name, castle, sigil FROM houses WHERE id=$1", hid)
+        members = await conn.fetch(
+            "SELECT id, username, role FROM players WHERE house_id=$1 AND is_active=TRUE "
+            "ORDER BY CASE WHEN role='house_leader' THEN 0 ELSE 1 END, username", hid)
+        ids = [int(m["id"]) for m in members]
+        chars = await conn.fetch("SELECT owner_player_id, character_name FROM character_profiles WHERE owner_player_id = ANY($1::bigint[]) ORDER BY id", ids)
+        perms = await conn.fetch("SELECT player_id, can_use_resources FROM house_member_perms WHERE player_id = ANY($1::bigint[])", ids)
+        knights = []
+        try:
+            knights = await conn.fetch(
+                """SELECT c.knight_player_id, c.ends_at, COALESCE(cp.character_name, pl.username) AS name
+                   FROM knight_contracts c JOIN players pl ON pl.id = c.knight_player_id
+                   LEFT JOIN character_profiles cp ON cp.owner_player_id = c.knight_player_id
+                   WHERE c.house_id=$1 AND c.status='active' AND c.ends_at > NOW() ORDER BY c.ends_at""", hid)
+        except Exception:
+            knights = []
+        can_manage = player["role"] == "house_leader" or (player["role"] == "admin" and player.get("is_super_admin"))
+        candidates = []
+        if can_manage:
+            candidates = await conn.fetch(
+                "SELECT p.id, p.username, h.name AS house_name FROM players p LEFT JOIN houses h ON h.id=p.house_id "
+                "WHERE p.is_active=TRUE AND p.house_id IS DISTINCT FROM $1 ORDER BY p.username", hid)
+    cm, pm = {}, {int(p["player_id"]): bool(p["can_use_resources"]) for p in perms}
+    for c in chars:
+        cm.setdefault(int(c["owner_player_id"]), []).append(c["character_name"])
+    return web.json_response({
+        "ok": True, "house": dict(house) if house else None, "can_manage": bool(can_manage),
+        "current_player_id": player["id"],
+        "members": [{"id": int(m["id"]), "username": m["username"], "role": m["role"],
+                     "characters": cm.get(int(m["id"]), []), "can_use": pm.get(int(m["id"]), True)} for m in members],
+        "knights": [{"id": int(k["knight_player_id"]), "name": k["name"], "ends_at": k["ends_at"].isoformat()} for k in knights],
+        "candidates": [dict(c) for c in candidates],
+    })
+
+
+async def family_permission_handler(request):  # DODV74
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return json_error("unauthorized", 401)
+    can_manage = player["role"] == "house_leader" or (player["role"] == "admin" and player.get("is_super_admin"))
+    if not can_manage or not player.get("house_id"):
+        return json_error("forbidden", 403)
+    try:
+        data = await request.json()
+        pid = int(data.get("player_id"))
+        allow = bool(data.get("can_use"))
+    except Exception:
+        return json_error("invalid_request")
+    async with request.app["db"].acquire() as conn:
+        await _fam_tables(conn)
+        t = await conn.fetchrow("SELECT id, role, house_id FROM players WHERE id=$1", pid)
+        if not t or t["house_id"] != player["house_id"]:
+            return json_error("player_not_found", 404)
+        if t["role"] in ("house_leader", "treasurer"):
+            return json_error("protected_role", 403)
+        await conn.execute(
+            "INSERT INTO house_member_perms (player_id, can_use_resources, updated_at) VALUES ($1,$2,NOW()) "
+            "ON CONFLICT (player_id) DO UPDATE SET can_use_resources=EXCLUDED.can_use_resources, updated_at=NOW()", pid, allow)
+    return web.json_response({"ok": True, "player_id": pid, "can_use": allow})
+
+
+async def _resource_denied(request, player):  # DODV74
+    if player.get("role") in ("house_leader", "treasurer", "admin") or player.get("is_super_admin"):
+        return False
+    try:
+        async with request.app["db"].acquire() as c:
+            v = await c.fetchval("SELECT can_use_resources FROM house_member_perms WHERE player_id=$1", player["id"])
+        return v is False
+    except Exception:
+        return False
+
+
 async def family_add_member_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player["is_active"]:
@@ -5575,11 +5661,12 @@ async def espionage_infiltrate_handler(request):
                 """,
                 canonical,
             )
-            attempted = await conn.fetchrow(
-                "SELECT last_attempt_date = CURRENT_DATE AS used_today FROM spy_infiltration WHERE castle_name=$1 FOR UPDATE",
-                canonical,
-            )
-            if attempted and attempted["used_today"]:
+            await _spy_tables(conn)  # DODV73: روزی فقط یک نفوذ برای هر جاسوس، روی یک قلعه
+            _got = await conn.fetchval(
+                "INSERT INTO spy_op_log (player_id, op, castle) SELECT $1, 'infiltrate', $2 "
+                "WHERE NOT EXISTS (SELECT 1 FROM spy_op_log WHERE player_id=$1 AND op='infiltrate' AND day=CURRENT_DATE) RETURNING 1",
+                player["id"], canonical)
+            if not _got:
                 return json_error("attempt_already_used_today", 409)
             success = random.random() < 0.35
             new_level = min(100, int(row["level"]) + (10 if success else 0))
@@ -7148,6 +7235,8 @@ async def my_house_state_update_handler(request):
         return json_error("unauthorized", 401)
     if not player.get("house_id"):
         return json_error("house_not_assigned", 409)
+    if await _resource_denied(request, player):  # DODV74
+        return json_error("no_resource_permission", 403)
     import logging
     logging.warning("PUT_STATE player=%s house=%s", player.get("id"), player.get("house_id"))
     import json
@@ -8625,6 +8714,8 @@ def create_app():
     app.router.add_post("/api/marriage/invitations/{invitation_id}/respond", wedding_invitation_respond_handler)
     app.router.add_post("/api/marriage/invitations/{invitation_id}/gift", wedding_gift_handler)
     app.router.add_get("/api/family", family_handler)
+    app.router.add_get("/api/family/overview", family_overview_handler)
+    app.router.add_post("/api/family/permissions", family_permission_handler)
     app.router.add_get("/api/castles/{castle_name}/members", castle_members_handler)
     app.router.add_get("/api/court/appointments", court_appointments_handler)
     app.router.add_put("/api/court/appointments", court_appointment_update_handler)
