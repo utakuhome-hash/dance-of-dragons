@@ -148,6 +148,14 @@ def item_buffs(keys):
 def cap(b):
     return {k: max(-CAP, min(CAP, v)) for k, v in b.items()}
 
+def _yrs_to_weeks(d):  # DODV88: UI به «سال بازی» می‌فرستد (مضرب ۷)؛ داخل سیستم هنوز هفته است
+    y = d.get('years')
+    if y is not None:
+        y = int(y)
+        if y < 7 or y % 7: raise ValueError('years')
+        return y // 7
+    return int(d.get('weeks'))
+
 DDL = ["""CREATE TABLE IF NOT EXISTS knight_offers(id BIGSERIAL PRIMARY KEY, house_id BIGINT NOT NULL, lord_player_id BIGINT NOT NULL, knight_player_id BIGINT NOT NULL,
           weeks INT NOT NULL, wage BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())""",
        """CREATE TABLE IF NOT EXISTS knight_items(player_id BIGINT NOT NULL, item_key TEXT NOT NULL, equipped BOOLEAN NOT NULL DEFAULT TRUE,
@@ -165,6 +173,13 @@ DDL = ["""CREATE TABLE IF NOT EXISTS knight_offers(id BIGSERIAL PRIMARY KEY, hou
 async def ensure(conn):
     if _ready['ok']: return
     for q in DDL: await conn.execute(q)
+    try:  # DODV88: دستمزد درخواستی از «در هفته» به «در سال بازی» (۱ سال بازی = ۱ روز واقعی)
+        await conn.execute("CREATE TABLE IF NOT EXISTS knight_migr(k TEXT PRIMARY KEY)")
+        if await conn.fetchval("INSERT INTO knight_migr(k) VALUES('v88_ask_year') ON CONFLICT DO NOTHING RETURNING 1"):
+            await conn.execute("UPDATE knight_profiles SET ask_coins = GREATEST(10, ROUND(ask_coins / 7.0))")
+        await conn.execute("ALTER TABLE knight_profiles ALTER COLUMN ask_coins SET DEFAULT 45")
+    except Exception:
+        import logging; logging.exception('knights v88 migr')
     _ready['ok'] = True
 
 async def settle(conn):  # DODV46
@@ -290,7 +305,7 @@ def add_routes(app, M):
             kp = await kprofile(conn, p['id'])
             try: ask = int(d.get('ask_coins', kp['ask_coins']))
             except Exception: return err('invalid_request', 400)
-            ask = max(50, min(5000, ask)); blurb = str(d.get('blurb', kp['blurb'] or ''))[:160]
+            ask = max(10, min(1000, ask)); blurb = str(d.get('blurb', kp['blurb'] or ''))[:160]
             av = bool(d.get('available', kp['available']))
             busy = await conn.fetchval("SELECT 1 FROM knight_contracts WHERE knight_player_id=$1 AND status='active' AND ends_at > NOW()", p['id'])
             await conn.execute("UPDATE knight_profiles SET ask_coins=$2, blurb=$3, available=$4 WHERE player_id=$1", p['id'], ask, blurb, (av and not busy))
@@ -329,7 +344,7 @@ def add_routes(app, M):
         if not p: return err('unauthorized', 401)
         if not p.get('house_id'): return err('house_not_assigned', 409)
         try:
-            d = await request.json(); kid = int(d.get('knight_player_id')); weeks = int(d.get('weeks'))
+            d = await request.json(); kid = int(d.get('knight_player_id')); weeks = _yrs_to_weeks(d)
         except Exception: return err('invalid_request', 400)
         if weeks < 1 or weeks > 8: return err('invalid_weeks', 400)
         tgt = None
@@ -345,12 +360,12 @@ def add_routes(app, M):
                 if int(n) >= MAX_PER_HOUSE: return err('house_full', 409)
                 if await conn.fetchval("SELECT 1 FROM knight_offers WHERE house_id=$1 AND knight_player_id=$2 AND status='pending' AND created_at > NOW() - INTERVAL '3 days'", int(p['house_id']), kid):
                     return err('already_offered', 409)
-                wage = int(kp['ask_coins']) * weeks
+                wage = int(kp['ask_coins']) * weeks * 7
                 await conn.execute("INSERT INTO knight_offers(house_id, lord_player_id, knight_player_id, weeks, wage) VALUES($1,$2,$3,$4,$5)", int(p['house_id']), p['id'], kid, weeks, wage)
                 tgt = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", kid)
         try:
             bot = getattr(M, 'bot', None)
-            if bot and tgt: await bot.send_message(int(tgt), '📨 خاندان %s برایت پیشنهاد قرارداد %d هفته‌ای با دستمزد %d سکه فرستاد. وارد بخش «شوالیه‌ها» شو و تصمیم بگیر (تا ۳ روز اعتبار دارد).' % (p.get('house_name') or '', weeks, wage))
+            if bot and tgt: await bot.send_message(int(tgt), '📨 خاندان %s برایت پیشنهاد قرارداد %d ساله (زمان بازی) با دستمزد %d سکه فرستاد. وارد بخش «شوالیه‌ها» شو و تصمیم بگیر (تا ۳ روز اعتبار دارد).' % (p.get('house_name') or '', weeks * 7, wage))
         except Exception as ex: log.info('notify: %r', ex)
         return ok({'ok': True})
 
@@ -385,7 +400,7 @@ def add_routes(app, M):
                                        int(o['house_id']), int(o['lord_player_id']), p['id'], int(o['weeks']), int(o['wage']), 7 * int(o['weeks']))
                     await conn.execute("UPDATE knight_offers SET status='accepted' WHERE id=$1", oid)
                     await conn.execute("UPDATE knight_offers SET status='cancelled' WHERE knight_player_id=$1 AND status='pending' AND id<>$2", p['id'], oid)
-                    msg = '🛡️ شوالیه پیشنهاد تو را پذیرفت! قرارداد %d هفته‌ای بسته شد و دستمزد از خزانه‌ی %s پرداخت شد.' % (int(o['weeks']), hname)
+                    msg = '🛡️ شوالیه پیشنهاد تو را پذیرفت! قرارداد %d ساله (زمان بازی) بسته شد و دستمزد از خزانه‌ی %s پرداخت شد.' % (7 * int(o['weeks']), hname)
         try:
             bot = getattr(M, 'bot', None)
             if bot and lord_tg and msg: await bot.send_message(int(lord_tg), msg)
@@ -468,7 +483,7 @@ def add_routes(app, M):
         p = await auth(request)
         if not p: return err('unauthorized', 401)
         try:
-            d = await request.json(); cid = int(d.get('contract_id')); weeks = int(d.get('weeks'))
+            d = await request.json(); cid = int(d.get('contract_id')); weeks = _yrs_to_weeks(d)
         except Exception: return err('invalid_request', 400)
         if weeks < 1 or weeks > 8: return err('invalid_weeks', 400)
         tgt = None
@@ -480,7 +495,7 @@ def add_routes(app, M):
                 if int(c['house_id']) != int(p.get('house_id') or 0): return err('forbidden', 403)
                 if int(c['weeks']) + weeks > 16: return err('contract_too_long', 409)
                 kp = await conn.fetchrow("SELECT * FROM knight_profiles WHERE player_id=$1 FOR UPDATE", c['knight_player_id'])
-                cost = int(round(int(kp['ask_coins']) * weeks * 0.9))
+                cost = int(round(int(kp['ask_coins']) * weeks * 7 * 0.9))
                 e = await debit(conn, p['house_id'], cost)
                 if e: return err(e, 409)
                 await conn.execute("UPDATE knight_profiles SET coins=coins+$2, honor=honor+$3 WHERE player_id=$1", c['knight_player_id'], cost, 5 * weeks)
@@ -488,7 +503,7 @@ def add_routes(app, M):
                 tgt = await conn.fetchval("SELECT telegram_id FROM players WHERE id=$1", c['knight_player_id'])
         try:
             bot = getattr(M, 'bot', None)
-            if bot and tgt: await bot.send_message(int(tgt), '🔁 خاندان %s قرارداد تو را %d هفته تمدید کرد (+%d افتخار وفاداری).' % (p.get('house_name') or '', weeks, 5 * weeks))
+            if bot and tgt: await bot.send_message(int(tgt), '🔁 خاندان %s قرارداد تو را %d سال بازی تمدید کرد (+%d افتخار وفاداری).' % (p.get('house_name') or '', weeks * 7, 5 * weeks))
         except Exception as ex: log.info('notify: %r', ex)
         return ok({'ok': True, 'cost': cost})
 
