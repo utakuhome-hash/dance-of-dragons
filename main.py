@@ -6181,6 +6181,7 @@ async def read_game_clock(conn):
         "peace_years_remaining": max(0, 136 - game_year),
         "campaigns_allowed": not is_peace_period,
         "peace_ends_at_year": 136,
+        "season_effects": _DOD_SEASON_FX.get(season_key, {}), "all_season_effects": _DOD_SEASON_FX,  # DODV96
     }
 
 
@@ -6821,7 +6822,38 @@ async def my_house_heroes_handler(request):
     return web.json_response({"ok": True, "heroes": heroes, "summary": summary})
 
 
-def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warden=False, buffs=None):
+# DODV96 season effects: each season lasts 2 game years (spring, summer, autumn, winter)
+_DOD_SEASONS = ("spring", "summer", "autumn", "winter")
+_DOD_SEASON_FX = {
+    "spring": {"food": 1.25, "wood": 1.0, "stone": 1.0, "iron": 1.0, "coins": 1.0, "subjects": 1.2, "special": 1.0, "upkeep": 1.0},
+    "summer": {"food": 1.1, "wood": 1.0, "stone": 1.0, "iron": 1.0, "coins": 1.15, "subjects": 1.0, "special": 1.0, "upkeep": 1.0},
+    "autumn": {"food": 1.4, "wood": 1.1, "stone": 1.0, "iron": 1.0, "coins": 1.0, "subjects": 1.0, "special": 1.15, "upkeep": 1.0},
+    "winter": {"food": 0.6, "wood": 0.85, "stone": 0.85, "iron": 0.85, "coins": 0.9, "subjects": 0.7, "special": 1.0, "upkeep": 1.25},
+}
+
+
+def _dod_season_of_year(year):
+    return _DOD_SEASONS[((int(year) - 129) % 8) // 2]
+
+
+def _dod_season_factors(end_year, elapsed):
+    """Average multiplier per key over the settled years (end_year-elapsed+1 .. end_year)."""
+    try:
+        end_year = int(end_year); elapsed = int(elapsed)
+    except (TypeError, ValueError):
+        return None
+    if elapsed <= 0:
+        return None
+    keys = _DOD_SEASON_FX["spring"].keys()
+    sums = {k: 0.0 for k in keys}
+    for y in range(end_year - elapsed + 1, end_year + 1):
+        fx = _DOD_SEASON_FX[_dod_season_of_year(y)]
+        for k in keys:
+            sums[k] += fx[k]
+    return {k: sums[k] / elapsed for k in keys}
+
+
+def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warden=False, buffs=None, end_year=None):
     resources = state.setdefault("resources", {})
     special = resources.setdefault("specialGoods", {})
     buildings = state.setdefault("buildings", {})
@@ -6832,6 +6864,7 @@ def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warde
         ("شهر", "subjects", 3),
     ]
     totals = {}
+    sf = _dod_season_factors(end_year, elapsed) or {}  # DODV96
     # Food is consumed only by the population and soldiers, never by buildings.
     subjects = max(0, int(resources.get("subjects", 0) or 0))
     troops = state.get("troops")
@@ -6840,6 +6873,7 @@ def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warde
     else:
         soldiers = max(0, int(state.get("army", 0) or 0))
     upkeep = ((subjects + 9) // 10 + int(((soldiers + 9) // 10) * _hero_upkeep_mult(buffs) + 1e-6)) * elapsed
+    upkeep = int(upkeep * sf.get("upkeep", 1.0) + 1e-6)
     regional_bonus = {
         "west": {"coins": 1.3},
         "river": {"fishery": 1.5},
@@ -6855,7 +6889,7 @@ def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warde
         level = _level(buildings, name)
         bkey = "fishery" if name == "ماهیگیری" else ("farm" if name == "مزرعه" else key)
         multiplier = regional_bonus.get(bkey, 1.0) * warden_mult * (_hero_income_mult(buffs, key) + (float((buffs or {}).get("farm_production", 0) or 0) if bkey == "farm" else 0.0))
-        totals[key] = totals.get(key, 0) + int(level * base * multiplier + 1e-6) * elapsed
+        totals[key] = totals.get(key, 0) + int(level * base * multiplier * sf.get(key, 1.0) + 1e-6) * elapsed
     special_buildings = [
         ("north", "شکارگاه", "fur", [60,105,165,240,330]),
         ("vale", "دامداری پشمی", "wool", [90,165,255,375,525]),
@@ -6878,7 +6912,7 @@ def _apply_house_annual_income_raw(state, elapsed, special_region=None, is_warde
             continue
         level = _level(buildings, name)
         if level:
-            amount = int(yields[level-1] * warden_mult * _hero_income_mult(buffs, 'special') + 1e-6) * elapsed
+            amount = int(yields[level-1] * warden_mult * _hero_income_mult(buffs, 'special') * sf.get('special', 1.0) + 1e-6) * elapsed
             if key == "warhorses":
                 resources["warhorses"] = int(resources.get("warhorses", 0) or 0) + amount
             else:
@@ -7102,7 +7136,7 @@ async def _settle_all_house_annual_income(conn, game_year):
         if elapsed:
             state = _apply_house_annual_income(
                 state, elapsed, _house_special_region(row["name"]), _house_is_warden(row["name"]),
-                buffs=await _house_hero_buffs(conn, row["id"])
+                buffs=await _house_hero_buffs(conn, row["id"]), end_year=current_year
             )
             state = _dod_apply_admin_bonus(state, row["annual_income"], elapsed)
             state["_lastIncomeYear"] = int(game_year)
@@ -7140,13 +7174,13 @@ def _storage_caps(state, buffs):
     return int((20000 + 10000 * town) * (1 + tcap)), int((15000 + 8000 * town) * (1 + wcap))
 
 
-def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False, buffs=None):
+def _apply_house_annual_income(state, elapsed, special_region=None, is_warden=False, buffs=None, end_year=None):
     """Annual income with storage caps: growth stops at the cap, existing stock is never removed."""
     res0 = (state.get("resources") or {})
     sp0 = (res0.get("specialGoods") or {})
     before = {k: int(res0.get(k, 0) or 0) for k in ("coins", "wood", "stone", "iron", "food", "warhorses")}
     before_sp = {k: int(v or 0) for k, v in sp0.items()}
-    state = _apply_house_annual_income_raw(state, elapsed, special_region, is_warden, buffs)
+    state = _apply_house_annual_income_raw(state, elapsed, special_region, is_warden, buffs, end_year=end_year)
     coin_cap, goods_cap = _storage_caps(state, buffs)
     res = state.setdefault("resources", {})
     for k, old in before.items():
@@ -7291,7 +7325,7 @@ async def my_house_state_handler(request):
                 if elapsed:
                     state = _apply_house_annual_income(
                         state, elapsed, _house_special_region(player.get("house_name")), _house_is_warden(player.get("house_name")),
-                        buffs=await _house_hero_buffs(conn, player["house_id"])
+                        buffs=await _house_hero_buffs(conn, player["house_id"]), end_year=year
                     )
                     state = _dod_apply_admin_bonus(state, row["annual_income"], elapsed)
                     state["_lastIncomeYear"] = year
