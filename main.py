@@ -1236,6 +1236,92 @@ TRAVEL_CASTLE_ALIASES = {
 }
 
 
+# DODV90
+_DOD_V90_STATS = {
+'rhaenyra targaryen':(55,40,50,82,70,72,85,80,78,55),
+'daemon targaryen':(96,82,96,78,84,90,82,45,52,15),
+'jacaerys velaryon':(70,60,68,78,68,72,84,72,62,55),
+'baela targaryen':(78,62,74,66,60,70,76,55,48,40),
+'rhaena targaryen':(40,35,35,76,50,45,72,68,62,60),
+'rhaenys targaryen':(82,50,66,86,84,80,88,84,74,52),
+'hugh hammer':(70,85,72,40,35,40,30,20,20,15),
+'erryk cargyll':(88,84,95,55,60,70,62,45,40,70),
+'arryk cargyll':(90,86,96,52,56,66,55,42,38,68),
+'addam velaryon':(80,72,80,66,65,72,78,60,50,45),
+'adam velaryon':(80,72,80,66,65,72,78,60,50,45),
+'ser lorent marbrand':(82,80,80,55,62,78,60,50,48,60),
+'ser willam royce':(76,78,76,58,60,66,58,50,52,58),
+'ser steffon darklyn':(80,78,82,52,55,65,55,45,50,60),
+'aegon ii targaryen':(62,70,60,45,35,48,40,30,28,32),
+'helaena targaryen':(15,12,10,92,40,30,65,60,40,70),
+'alicent hightower':(12,10,8,85,70,55,82,86,76,92),
+'aemond targaryen':(92,78,92,76,72,76,45,35,42,18),
+'criston cole':(90,84,94,48,50,72,60,38,40,55),
+'ser luthor largent':(76,80,76,40,50,60,40,30,30,45),
+'ulf white':(68,80,66,30,35,48,30,15,20,25),
+'alf white':(68,80,66,30,35,48,30,15,20,25),
+'the high septon':(10,10,5,60,50,60,70,76,68,98),
+'سپتون اعظم':(10,10,5,60,50,60,70,76,68,98),
+'daeron targaryen':(74,62,72,70,66,64,80,70,52,48),
+'otto hightower':(28,30,25,92,90,70,62,92,94,50),
+'ormund hightower':(62,60,58,72,70,78,64,74,86,70),
+'ser jon roxton':(80,74,84,55,58,64,62,55,48,45),
+'ser gwayne hightower':(84,76,84,56,60,70,66,56,46,70),
+'corlys velaryon':(82,62,76,90,92,88,86,88,96,40),
+'bartimos celtigar':(38,30,28,76,64,50,48,66,86,55),
+'ynald darklyn':(58,60,56,62,55,60,50,50,58,52),
+'lord reynald darklyn':(58,60,56,62,55,60,50,50,58,52),
+'oscar tully':(62,60,62,56,52,54,60,58,52,48),
+'edmund tully':(55,52,52,68,64,66,60,72,76,50),
+'kermit tully':(40,40,38,60,56,50,52,60,58,50),
+'tansy tully':(22,20,18,66,50,40,70,70,64,55),
+'amos bracken':(52,56,50,50,52,52,48,40,52,40),
+'benjicot blackwood':(70,68,68,55,58,66,60,48,52,50),
+'forrest frey':(40,40,38,55,50,48,38,55,58,30),
+'cregan stark':(90,86,90,80,86,92,86,76,82,60),
+'rickon stark':(30,28,24,60,48,40,52,60,66,40),
+'benjen stark':(60,60,58,60,56,58,60,55,50,50),
+'sara snow':(8,8,5,66,40,30,55,50,40,40),
+'harmond umber':(76,92,76,40,48,70,60,40,50,45),
+'alys karstark':(34,30,28,64,50,56,66,58,64,45),
+'roderick dustin':(80,78,78,56,60,68,55,52,50,50),
+'jason lannister':(84,82,82,60,70,86,62,66,72,45),
+'tyland lannister':(24,20,18,86,78,50,54,82,90,30),
+'loreon lannister':(36,34,30,62,56,56,60,58,66,55),
+'johanna lannister':(8,8,6,60,48,40,60,64,62,45),
+'clarrent crakehall':(74,80,72,50,58,66,50,50,54,50),
+'humphrey lefford':(56,58,54,54,52,50,48,50,52,50),
+'lyonel tyrell':(62,60,60,70,72,72,66,74,84,50),
+'loras tyrell':(88,76,94,55,58,78,90,56,42,45),
+'leo tyrell':(78,76,80,58,66,76,64,60,62,50),
+'jancia fossoway':(34,30,28,60,50,46,62,64,56,50),
+'alan tarly':(78,76,76,60,66,72,56,52,56,50),
+'garth redwyne':(52,54,50,56,64,62,58,62,84,40),
+'borros baratheon':(80,84,78,52,60,72,58,48,52,40),
+'royce baratheon':(74,76,72,50,56,62,56,50,52,40),
+'cassandra baratheon':(34,30,30,68,56,56,72,64,60,40),
+'royce caron':(64,66,62,50,50,54,52,50,48,45),
+'byron swann':(66,70,64,48,50,56,46,44,48,40),
+'willis fell':(60,62,58,46,46,50,44,40,50,42),
+'jeyne arryn':(24,20,20,82,72,72,78,80,86,55),
+'arnold arryn':(48,50,48,52,48,50,52,48,50,55),
+'joffrey arryn':(50,50,48,52,52,50,50,52,52,55),
+'yorbert royce':(74,76,72,52,56,66,52,48,50,50),
+'leowyn corbray':(82,70,92,52,56,68,60,48,46,50),
+'qoren martell':(64,64,60,70,70,76,66,76,82,50),
+'aliandra martell':(24,22,20,66,60,52,74,76,68,50),
+'coryanne martell':(28,26,24,66,58,52,76,78,62,52),
+'anders yronwood':(74,76,72,56,60,68,54,44,50,45),
+'franklyn fowler':(56,58,54,56,56,56,50,48,52,48),
+'delonne allyrion':(22,20,18,66,54,46,66,72,68,50),
+'edric dayne':(78,72,78,58,60,68,58,44,48,45),
+'dalton greyjoy':(82,84,78,62,70,84,60,40,46,58),
+'veron greyjoy':(70,70,68,50,54,66,54,42,48,52),
+'ser harras harlaw':(76,78,74,50,56,68,50,44,52,55),
+'lorren blacktyde':(64,66,60,50,56,66,52,44,52,45),
+'gorold goodbrother':(68,70,64,46,50,62,50,40,48,50),
+}
+
 TRAVEL_CHARACTER_ROSTER = {
     "دراگون‌استون": [
         "رینیرا تارگرین | Rhaenyra Targaryen",
@@ -8209,6 +8295,30 @@ async def _dod_on_startup_once(app):
             WHERE (character_name ILIKE '%Steffon Darklyn%' OR character_name LIKE '%استفون دارکلین%')
               AND owner_player_id IS NULL AND house IS DISTINCT FROM 'شوالیه‌ها'
         """)
+        # DODV90: ویژگی‌های شخصیت‌ها طبق کتاب «آتش و خون» و داستان (یک‌بار؛ بعد از آن ویرایش مدیر محفوظ است)
+        await conn.execute("CREATE TABLE IF NOT EXISTS dod_migr(k TEXT PRIMARY KEY)")
+        if await conn.fetchval("INSERT INTO dod_migr(k) VALUES('v90_char_stats') ON CONFLICT DO NOTHING RETURNING 1"):
+            _V90 = {k: v for k, v in _DOD_V90_STATS.items()}
+            _rows = await conn.fetch("SELECT id, character_name, warfare, strength, skill, intelligence, strategy, command, charisma, diplomacy, management, faith FROM character_profiles")
+            for _r in _rows:
+                _n = _r["character_name"] or ""
+                _k = (_n.split("|")[-1] if "|" in _n else _n).strip().lower()
+                _st = _V90.get(_k)
+                if _st is None:
+                    _ps = [_p.strip().lower() for _p in _n.split("|")]
+                    for _p in _ps:
+                        if _p in _V90: _st = _V90[_p]; break
+                if _st is None:
+                    # شخصیت‌های اسوس: اگر سه ویژگی تازه هنوز پیش‌فرض ۵۰ هستند از چهار ویژگی موجود محاسبه می‌شوند
+                    if all(int(_r[c]) == 50 for c in ("strength", "skill", "strategy", "command", "charisma")) and int(_r["warfare"]) != 50:
+                        _w, _i, _d, _m = int(_r["warfare"]), int(_r["intelligence"]), int(_r["diplomacy"]), int(_r["management"])
+                        _cl = lambda x: max(5, min(98, int(x)))
+                        _st = (_w, _cl(_w - 8), _cl(_w - 4), _i, _cl((_i + _w) / 2), _cl((_w + _m) / 2), _cl((_d + _i) / 2 + 2), _d, _m, int(_r["faith"]))
+                    else:
+                        continue
+                await conn.execute(
+                    "UPDATE character_profiles SET warfare=$1, strength=$2, skill=$3, intelligence=$4, strategy=$5, command=$6, charisma=$7, diplomacy=$8, management=$9, faith=$10, updated_at=NOW() WHERE id=$11",
+                    *[int(x) for x in _st], _r["id"])
 
         # Ensure every character in the bot's registered travel rosters has a
         # ready-to-claim profile, even when no player owns the character yet.
