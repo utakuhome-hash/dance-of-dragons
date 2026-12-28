@@ -4311,6 +4311,199 @@ async def sept_overview_handler(request):
         } for r in festivals],
     })
 
+# DODV103 هشت خان: بازی کارتی روزانه (روزی یک‌بار، جایزه از منابع بازی)
+_KHAN_PRIZES = [("coins", 40, 5), ("food", 40, 5), ("wood", 50, 4), ("stone", 25, 3), ("iron", 15, 2),
+                ("wine", 4, 2), ("salt", 6, 2), ("fur", 4, 1), ("wool", 4, 1)]
+_KHAN_CONSOLATION = {"coins": 10}
+
+
+def _khan_day():
+    import datetime
+    return int((datetime.datetime.utcnow() + datetime.timedelta(hours=3, minutes=30)).strftime("%Y%m%d"))
+
+
+def _khan_new_deck():
+    import random
+    rnd = random.SystemRandom()
+    picks = rnd.choices(range(len(_KHAN_PRIZES)), weights=[p[2] for p in _KHAN_PRIZES], k=5)
+    deck = [{"k": "demon"}, {"k": "empty"}, {"k": "empty"}]
+    deck += [{"k": "prize", "r": _KHAN_PRIZES[i][0], "b": _KHAN_PRIZES[i][1]} for i in picks]
+    rnd.shuffle(deck)
+    return deck
+
+
+def _khan_list(value):
+    import json
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return value if isinstance(value, list) else []
+
+
+def _khan_total(flipped):
+    total = {}
+    for f in flipped:
+        if f.get("k") == "prize":
+            total[f["r"]] = total.get(f["r"], 0) + int(f["a"])
+    return total
+
+
+def _khan_flip_logic(deck, flipped, index):
+    """Pure logic: returns (entry, new_status). status: playing / demon / cleared."""
+    if index < 0 or index >= len(deck) or any(f["i"] == index for f in flipped):
+        raise ValueError("invalid_card")
+    card = deck[index]
+    if card["k"] == "prize":
+        n = sum(1 for f in flipped if f["k"] == "prize")
+        entry = {"i": index, "k": "prize", "r": card["r"], "a": int(round(card["b"] * (1 + 0.25 * n)))}
+    else:
+        entry = {"i": index, "k": card["k"]}
+    status = "playing"
+    seen = {f["i"] for f in flipped} | {index}
+    if entry["k"] == "demon":
+        status = "demon"
+    elif all(j in seen for j, c in enumerate(deck) if c["k"] != "demon"):
+        status = "cleared"
+    return entry, status
+
+
+def _khan_public(row, today_key=None):
+    deck = _khan_list(row["deck"]) if row else []
+    flipped = _khan_list(row["flipped"]) if row else []
+    status = row["status"] if row else "new"
+    done = status not in ("new", "playing")
+    cards = []
+    for i in range(8):
+        f = next((x for x in flipped if x["i"] == i), None)
+        if f:
+            cards.append(dict(f))
+        elif done and i < len(deck):
+            cards.append({"i": i, "k": deck[i]["k"], "r": deck[i].get("r"), "open": True})
+        else:
+            cards.append({"i": i, "k": None})
+    return {"ok": True, "status": status, "cards": cards, "total": _khan_total(flipped),
+            "labels": SEPT_RESOURCE_LABELS}
+
+
+async def _khan_ensure(conn):
+    await conn.execute("""CREATE TABLE IF NOT EXISTS dod_khan_runs (
+        player_id BIGINT NOT NULL, day_key INT NOT NULL, deck JSONB NOT NULL, flipped JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status TEXT NOT NULL DEFAULT 'playing', created_at TIMESTAMPTZ DEFAULT NOW(), PRIMARY KEY (player_id, day_key))""")
+
+
+async def _khan_credit(conn, house_id, totals):
+    import json
+    if not totals:
+        return
+    house = await conn.fetchrow("SELECT id, resources, game_state FROM houses WHERE id=$1 FOR UPDATE", house_id)
+    if not house:
+        return
+    house_resources = _json_object(house["resources"])
+    state = _json_object(house["game_state"])
+    resources = _canonical_house_resources(house_resources, state.get("resources"))
+    for key, amount in totals.items():
+        if key not in SEPT_RESOURCE_KEYS or int(amount) <= 0:
+            continue
+        new_value = _sept_resource_value(resources, key) + int(amount)
+        _sept_set_resource(resources, key, new_value)
+        house_resources[key] = new_value
+    state["resources"] = resources
+    await conn.execute(
+        "UPDATE houses SET resources=$1::jsonb, game_state=$2::jsonb, game_state_updated_at=NOW() WHERE id=$3",
+        json.dumps(house_resources, ensure_ascii=False), json.dumps(state, ensure_ascii=False), house["id"])
+
+
+async def _khan_player(request):
+    player = await get_authenticated_player(request)
+    if not player or not player.get("is_active"):
+        return None, json_error("unauthorized", 401)
+    if not player.get("house_id"):
+        return None, json_error("house_not_assigned", 409)
+    return player, None
+
+
+async def khan_state_handler(request):
+    player, err = await _khan_player(request)
+    if err:
+        return err
+    async with request.app["db"].acquire() as conn:
+        await _khan_ensure(conn)
+        row = await conn.fetchrow("SELECT deck, flipped, status FROM dod_khan_runs WHERE player_id=$1 AND day_key=$2",
+                                  player["id"], _khan_day())
+    return web.json_response(_khan_public(row))
+
+
+async def khan_flip_handler(request):
+    import json
+    player, err = await _khan_player(request)
+    if err:
+        return err
+    try:
+        index = int((await request.json()).get("index"))
+    except (ValueError, TypeError, AttributeError):
+        return json_error("invalid_card")
+    day = _khan_day()
+    async with request.app["db"].acquire() as conn:
+        await _khan_ensure(conn)
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO dod_khan_runs (player_id, day_key, deck) VALUES ($1,$2,$3::jsonb) ON CONFLICT DO NOTHING",
+                player["id"], day, json.dumps(_khan_new_deck()))
+            row = await conn.fetchrow(
+                "SELECT deck, flipped, status FROM dod_khan_runs WHERE player_id=$1 AND day_key=$2 FOR UPDATE",
+                player["id"], day)
+            if row["status"] != "playing":
+                return json_error("already_finished", 409)
+            deck, flipped = _khan_list(row["deck"]), _khan_list(row["flipped"])
+            try:
+                entry, status = _khan_flip_logic(deck, flipped, index)
+            except ValueError:
+                return json_error("invalid_card")
+            flipped.append(entry)
+            credited = {}
+            if status == "cleared":
+                credited = {k: int(v * 1.5) for k, v in _khan_total(flipped).items()}
+            elif status == "demon":
+                credited = dict(_KHAN_CONSOLATION)
+            await _khan_credit(conn, player["house_id"], credited)
+            await conn.execute(
+                "UPDATE dod_khan_runs SET flipped=$1::jsonb, status=$2 WHERE player_id=$3 AND day_key=$4",
+                json.dumps(flipped), status, player["id"], day)
+            row = {"deck": deck, "flipped": flipped, "status": status}
+    out = _khan_public(row)
+    out["credited"] = credited
+    return web.json_response(out)
+
+
+async def khan_cash_handler(request):
+    import json
+    player, err = await _khan_player(request)
+    if err:
+        return err
+    day = _khan_day()
+    async with request.app["db"].acquire() as conn:
+        await _khan_ensure(conn)
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT deck, flipped, status FROM dod_khan_runs WHERE player_id=$1 AND day_key=$2 FOR UPDATE",
+                player["id"], day)
+            if not row or row["status"] != "playing":
+                return json_error("nothing_to_cash", 409)
+            flipped = _khan_list(row["flipped"])
+            credited = _khan_total(flipped)
+            if not credited:
+                return json_error("no_prize_yet", 409)
+            await _khan_credit(conn, player["house_id"], credited)
+            await conn.execute("UPDATE dod_khan_runs SET status='cashed' WHERE player_id=$1 AND day_key=$2",
+                               player["id"], day)
+            row = {"deck": _khan_list(row["deck"]), "flipped": flipped, "status": "cashed"}
+    out = _khan_public(row)
+    out["credited"] = credited
+    return web.json_response(out)
+
+
 async def sept_donate_handler(request):
     player = await get_authenticated_player(request)
     if not player or not player.get("is_active"):
@@ -8920,6 +9113,9 @@ def create_app():
     app.router.add_get("/api/faith/septs", sept_overview_handler)
     app.router.add_post("/api/faith/septs/donate", sept_donate_handler)
     app.router.add_post("/api/faith/septs/festival", sept_festival_handler)
+    app.router.add_get("/api/khan", khan_state_handler)  # DODV103
+    app.router.add_post("/api/khan/flip", khan_flip_handler)
+    app.router.add_post("/api/khan/cash", khan_cash_handler)
     app.router.add_get("/api/rumors", rumors_list_handler)
     app.router.add_post("/api/rumors", rumor_create_handler)
     app.router.add_get("/api/admin/rumors", admin_rumors_handler)
