@@ -9014,6 +9014,11 @@ def create_app():
         _sh114.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("spyhunt routes failed")
+    try:  # DODV115
+        import archery as _ar115
+        _ar115.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("archery routes failed")
     try:  # DODV36
         import startgame as _sg36
         _sg36.add_routes(app, __import__("sys").modules[__name__])
