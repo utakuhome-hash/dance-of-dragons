@@ -9004,6 +9004,11 @@ def create_app():
         _kn31r.add_routes(app, __import__('sys').modules[__name__])
     except Exception:
         logging.exception("knights routes failed")
+    try:  # DODV110
+        import knightwar as _kw110
+        _kw110.add_routes(app, __import__('sys').modules[__name__])
+    except Exception:
+        logging.exception("knightwar routes failed")
     try:  # DODV36
         import startgame as _sg36
         _sg36.add_routes(app, __import__("sys").modules[__name__])
