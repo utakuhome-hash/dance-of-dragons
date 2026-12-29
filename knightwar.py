@@ -93,7 +93,7 @@ def simulate(player_units, enemy_units, hero_mult, mult, stances, seed):
                     if p.get('charge') and not u.ch: dmg *= p['charge']; u.ch = True
                     if p.get('ranged') and tg.p.get('arrow_res'): dmg *= tg.p['arrow_res']
                     tg.hp -= dmg; u.cd = p['cd'] * rnd.uniform(0.95, 1.1)
-                    ev.append([1 if p.get('ranged') else 0, u.id, tg.id])
+                    ev.append([1 if p.get('ranged') else 0, u.id, tg.id, int(dmg), 1 if (p.get('charge') and dmg > u.atk * 1.5) else 0])
                     if tg.hp <= 0: ev.append([2, tg.id])
                 continue
             if u.st == 'hold' and d > rng + 4.5:
