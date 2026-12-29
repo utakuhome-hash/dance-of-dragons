@@ -3,12 +3,13 @@
 import random, itertools, json, hashlib
 from aiohttp import web
 
-POOL = [('دنا', 'آشپز', '🍖'), ('تورن', 'نگهبان دروازه', '🛡️'), ('مرا', 'ندیمه', '🧵'), ('گرد', 'مهتر', '🐎'),
+POOL = [('دنا', 'آشپز', '🍖'), ('تورن', 'نگهبان دروازه', '🛡️'), ('میلا', 'ندیمه', '🧵'), ('گرت', 'مهتر', '🐎'),
         ('السا', 'کتابدار', '📜'), ('رولف', 'آهنگر', '🔨'), ('لیزا', 'ساقی', '🍷'), ('برت', 'باغبان', '🌿'),
         ('ادریک', 'پیک', '✉️'), ('نایلا', 'خیاط', '🪡'), ('هالی', 'نانوا', '🍞'), ('وارن', 'نگهبان برج', '🏹'),
         ('جانا', 'پرستار', '🕯️'), ('کِیل', 'شکارچی', '🦌')]
 TRIES = 3
 REDUCE = [25, 18, 10]
+PENALTY = 8  # به‌ازای هر بی‌گناهِ متهم‌شده، درصد نفوذ بیگانگان بالا می‌رود
 
 
 def _val(st, a):
@@ -34,12 +35,12 @@ def _text(st, nm):
 def level_k(level):
     level = int(level or 0)
     k = 1 + (1 if level >= 35 else 0) + (1 if level >= 70 else 0)
-    return k, 5 + k
+    return k, 6 + k
 
 
 def make(seed, k, n=None):
     """معمای یکتا: n مظنون، دقیقاً k جاسوس (دروغ‌گو)؛ وفادارها راست می‌گویند. خروجی: (suspects, spies:set)"""
-    n = n or (5 + k)
+    n = n or (6 + k)
     h = int(hashlib.sha256(str(seed).encode('utf8')).hexdigest()[:16], 16)
     rng = random.Random(h)
     people = rng.sample(POOL, n)
@@ -148,10 +149,19 @@ def add_routes(app, M):
                                            p['id'], 'hunt', own, 'شکار جاسوس', json.dumps(lines, ensure_ascii=False))
                     except Exception:
                         pass
+                pen = 0
+                if not good:
+                    pen = PENALTY * (row['k'] - hits)
+                    newl = min(100, level + pen); pen = newl - level
+                    if pen > 0:
+                        st = await conn.execute("UPDATE spy_infiltration SET level=$2, updated_at=NOW() WHERE lower(castle_name)=lower($1)", own, newl)
+                        if st.endswith(' 0'):
+                            await conn.execute("INSERT INTO spy_infiltration (castle_name, level) VALUES ($1,$2) ON CONFLICT (castle_name) DO UPDATE SET level=EXCLUDED.level", own, newl)
+                        level = newl
                 await conn.execute("UPDATE spy_hunt SET tries=$3, solved=$4, reduced=$5 WHERE player_id=$1 AND day=$2", p['id'], day, tries, good, red)
                 row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
             d = view(row, level, own, day, sus, spies)
-            d['hits'] = hits; d['correct'] = good
+            d['penalty'] = pen; d['correct'] = good
             return ok(d)
 
     app.router.add_get('/api/spyhunt/state', h_state)
