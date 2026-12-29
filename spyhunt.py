@@ -110,7 +110,6 @@ def add_routes(app, M):
             level = await level_of(conn, own)
             row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
             if not row:
-                if level <= 0: return ok({'ok': True, 'clean': True, 'level': 0, 'castle': own})
                 k, n = level_k(level)
                 await conn.execute("INSERT INTO spy_hunt(player_id,day,castle,k) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", p['id'], day, own, k)
                 row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
@@ -144,7 +143,7 @@ def add_routes(app, M):
                     level = new
                     try:
                         await M._spy_tables(conn)
-                        lines = ['جاسوس‌ها لو رفتند و بازداشت شدند.', 'سطح نفوذ بیگانگان %d٪ کم شد.' % red]
+                        lines = ['جاسوس‌ها لو رفتند و بازداشت شدند.'] + (['سطح نفوذ بیگانگان %d٪ کم شد.' % red] if red else ['قلعه‌ات امن‌تر شد.'])
                         await conn.execute("INSERT INTO spy_dossiers (player_id, op, castle, title, lines) VALUES ($1,$2,$3,$4,$5::jsonb)",
                                            p['id'], 'hunt', own, 'شکار جاسوس', json.dumps(lines, ensure_ascii=False))
                     except Exception:
