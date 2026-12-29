@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# DODV114: شکار جاسوس؛ معمای روزانهٔ تالار نجواها (کاهش سطح نفوذ بیگانگان در قلعهٔ خودی)
+# DODV114: شکار جاسوس؛ معمای روزانهٔ تالار نجواها (حالت عادی و پیشرفته)
 import random, itertools, json, hashlib
 from aiohttp import web
 
@@ -7,9 +7,10 @@ POOL = [('دنا ریور', 'آشپز', '🍖'), ('تورن استون', 'نگه
         ('السا مور', 'کتابدار', '📜'), ('رولف کریک', 'آهنگر', '🔨'), ('لیزا برایر', 'ساقی', '🍷'), ('برت فلد', 'باغبان', '🌿'),
         ('ادریک گلن', 'پیک', '✉️'), ('نایلا دل', 'خیاط', '🪡'), ('هالی وی', 'نانوا', '🍞'), ('وارن کراگ', 'نگهبان برج', '🏹'),
         ('جانا فورد', 'پرستار', '🕯️'), ('کیل مارش', 'شکارچی', '🦌')]
-TRIES = 3
-REDUCE = [25, 18, 10]
-PENALTY = 8  # به‌ازای هر بی‌گناهِ متهم‌شده، درصد نفوذ بیگانگان بالا می‌رود
+MODES = {
+    'norm': {'tries': 3, 'reduce': [25, 18, 10], 'pen': 8},
+    'adv': {'tries': 2, 'reduce': [40, 24], 'pen': 12},
+}
 
 
 def _val(st, a):
@@ -18,44 +19,54 @@ def _val(st, a):
     if t == 'loyal': return not a[st[1]]
     if t == 'any': return a[st[1]] or a[st[2]]
     if t == 'same': return a[st[1]] == a[st[2]]
-    return a[st[1]] != a[st[2]]  # diff
+    if t == 'diff': return a[st[1]] != a[st[2]]
+    if t == 'imp': return (not a[st[1]]) or a[st[2]]
+    if t == 'bothl': return (not a[st[1]]) and (not a[st[2]])
+    if t == 'ex1': return sum(1 for x in st[1:] if a[x]) == 1
+    if t == 'cnt2': return sum(1 for x in st[1:] if a[x]) == 2
+    return False
 
 
 def _text(st, nm):
     t = st[0]
-    j = '«%s»' % nm[st[1]]
-    if t in ('any', 'same', 'diff'): l = '«%s»' % nm[st[2]]
-    if t == 'spy': return '%s جاسوس است؛ با چشم خودم دیدم.' % j
-    if t == 'loyal': return '%s را خوب می‌شناسم؛ وفادار است.' % j
-    if t == 'any': return 'دست‌کم یکی از %s و %s جاسوس است.' % (j, l)
-    if t == 'same': return '%s و %s از یک جنس‌اند؛ هر دو جاسوس یا هر دو وفادار.' % (j, l)
-    return 'از %s و %s یکی جاسوس است و آن دیگری وفادار.' % (j, l)
+    q = ['«%s»' % nm[x] for x in st[1:]]
+    if t == 'spy': return '%s جاسوس است؛ با چشم خودم دیدم.' % q[0]
+    if t == 'loyal': return '%s را خوب می‌شناسم؛ وفادار است.' % q[0]
+    if t == 'any': return 'دست‌کم یکی از %s و %s جاسوس است.' % (q[0], q[1])
+    if t == 'same': return '%s و %s از یک جنس‌اند؛ هر دو جاسوس یا هر دو وفادار.' % (q[0], q[1])
+    if t == 'diff': return 'از %s و %s یکی جاسوس است و آن دیگری وفادار.' % (q[0], q[1])
+    if t == 'imp': return 'اگر %s جاسوس باشد، %s هم جاسوس است.' % (q[0], q[1])
+    if t == 'bothl': return 'هر دوی %s و %s وفادارند.' % (q[0], q[1])
+    if t == 'ex1': return 'از میان %s، %s و %s دقیقاً یکی جاسوس است.' % (q[0], q[1], q[2])
+    return 'در میان %s، %s، %s و %s دقیقاً دو جاسوس هست.' % (q[0], q[1], q[2], q[3])
 
 
-def level_k(level):
+def level_k(level, adv=False):
     level = int(level or 0)
     k = 1 + (1 if level >= 35 else 0) + (1 if level >= 70 else 0)
+    if adv: return min(4, k + 1), 9 + (1 if k >= 3 else 0)
     return k, 6 + k
 
 
-def make(seed, k, n=None):
+def make(seed, k, n=None, adv=False):
     """معمای یکتا: n مظنون، دقیقاً k جاسوس (دروغ‌گو)؛ وفادارها راست می‌گویند. خروجی: (suspects, spies:set)"""
-    n = n or (6 + k)
+    n = n or ((9 if k < 4 else 10) if adv else 6 + k)
     h = int(hashlib.sha256(str(seed).encode('utf8')).hexdigest()[:16], 16)
     rng = random.Random(h)
     people = rng.sample(POOL, n)
     combos = list(itertools.combinations(range(n), k))
-    for _ in range(3000):
+    kinds = (['spy', 'loyal', 'any', 'same', 'diff', 'any', 'same'] if not adv else
+             ['any', 'same', 'diff', 'imp', 'bothl', 'ex1', 'ex1', 'cnt2', 'imp', 'same', 'spy'])
+    for _ in range(6000):
         spies = set(rng.choice(combos))
         a = [i in spies for i in range(n)]
         sts = []
         for i in range(n):
             others = [x for x in range(n) if x != i]
-            for _ in range(60):
-                t = rng.choice(['spy', 'loyal', 'any', 'same', 'diff', 'any', 'same'])
-                if t in ('spy', 'loyal'): st = (t, rng.choice(others))
-                else:
-                    j, l = rng.sample(others, 2); st = (t, j, l)
+            for _ in range(80):
+                t = rng.choice(kinds)
+                m = {'spy': 1, 'loyal': 1, 'any': 2, 'same': 2, 'diff': 2, 'imp': 2, 'bothl': 2, 'ex1': 3, 'cnt2': 4}[t]
+                st = (t,) + tuple(rng.sample(others, m))
                 if _val(st, a) == (not a[i]): break
             else:
                 st = None; break
@@ -68,7 +79,7 @@ def make(seed, k, n=None):
                 cnt += 1
                 if cnt > 1: break
         if cnt != 1: continue
-        if len(set(s[0] for s in sts)) < 3: continue
+        if len(set(s[0] for s in sts)) < (5 if adv else 3): continue
         nm = [p[0] for p in people]
         sus = [{'i': i, 'name': people[i][0], 'role': people[i][1], 'emoji': people[i][2], 'text': _text(sts[i], nm)} for i in range(n)]
         return sus, spies
@@ -77,9 +88,9 @@ def make(seed, k, n=None):
 
 def add_routes(app, M):
     ok = web.json_response; err = M.json_error
-    DDL = """CREATE TABLE IF NOT EXISTS spy_hunt(player_id BIGINT NOT NULL, day DATE NOT NULL, castle TEXT NOT NULL DEFAULT '',
-             k INT NOT NULL, tries INT NOT NULL DEFAULT 0, solved BOOLEAN NOT NULL DEFAULT FALSE,
-             reduced INT NOT NULL DEFAULT 0, PRIMARY KEY(player_id, day))"""
+    DDL = """CREATE TABLE IF NOT EXISTS spy_hunt2(player_id BIGINT NOT NULL, day DATE NOT NULL, mode TEXT NOT NULL DEFAULT 'norm',
+             castle TEXT NOT NULL DEFAULT '', k INT NOT NULL, tries INT NOT NULL DEFAULT 0, solved BOOLEAN NOT NULL DEFAULT FALSE,
+             reduced INT NOT NULL DEFAULT 0, PRIMARY KEY(player_id, day, mode))"""
 
     async def ctx(request, conn):
         p = await M.get_authenticated_player(request)
@@ -96,71 +107,90 @@ def add_routes(app, M):
     async def level_of(conn, castle):
         return int(await conn.fetchval("SELECT level FROM spy_infiltration WHERE lower(castle_name)=lower($1)", castle) or 0)
 
-    def view(row, level, castle, day, sus, spies):
-        over = bool(row['solved']) or row['tries'] >= TRIES
-        d = {'ok': True, 'castle': castle, 'level': level, 'k': row['k'], 'n': len(sus), 'tries': row['tries'], 'max': TRIES,
-             'solved': bool(row['solved']), 'over': over, 'reduced': row['reduced'], 'reward': REDUCE,
-             'suspects': sus}
+    def seed_of(own, day, mode, k):
+        return '%s|%s|%s|%d' % (own.lower(), day, mode, k)
+
+    async def status(conn, pid, day):
+        rows = await conn.fetch("SELECT mode, tries, solved FROM spy_hunt2 WHERE player_id=$1 AND day=$2", pid, day)
+        out = {}
+        for r in rows:
+            out[r['mode']] = {'tries': r['tries'], 'solved': bool(r['solved']), 'over': bool(r['solved']) or r['tries'] >= MODES[r['mode']]['tries']}
+        return out
+
+    def view(row, level, castle, sus, spies, mode, stt):
+        cfg = MODES[mode]
+        over = bool(row['solved']) or row['tries'] >= cfg['tries']
+        d = {'ok': True, 'castle': castle, 'level': level, 'k': row['k'], 'n': len(sus), 'tries': row['tries'], 'max': cfg['tries'],
+             'solved': bool(row['solved']), 'over': over, 'reduced': row['reduced'], 'reward': cfg['reduce'], 'pen': cfg['pen'],
+             'mode': mode, 'suspects': sus, 'status': stt}
         if over: d['spies'] = sorted(spies)
         return d
 
     async def h_state(request):
+        mode = request.query.get('mode', 'norm')
+        if mode not in MODES: return err('invalid_mode')
         async with request.app['db'].acquire() as conn:
             p, own, day, e = await ctx(request, conn)
             if e: return e
+            stt = await status(conn, p['id'], day)
+            if mode == 'adv' and not stt.get('norm', {}).get('solved'):
+                return ok({'ok': True, 'locked': True, 'mode': mode, 'status': stt, 'castle': own})
             level = await level_of(conn, own)
-            row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
+            row = await conn.fetchrow("SELECT * FROM spy_hunt2 WHERE player_id=$1 AND day=$2 AND mode=$3", p['id'], day, mode)
             if not row:
-                k, n = level_k(level)
-                await conn.execute("INSERT INTO spy_hunt(player_id,day,castle,k) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", p['id'], day, own, k)
-                row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
-            sus, spies = make('%s|%s|%d' % (own.lower(), day, row['k']), row['k'])
-            return ok(view(row, level, own, day, sus, spies))
+                k, n = level_k(level, mode == 'adv')
+                await conn.execute("INSERT INTO spy_hunt2(player_id,day,mode,castle,k) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", p['id'], day, mode, own, k)
+                row = await conn.fetchrow("SELECT * FROM spy_hunt2 WHERE player_id=$1 AND day=$2 AND mode=$3", p['id'], day, mode)
+                stt = await status(conn, p['id'], day)
+            sus, spies = make(seed_of(own, day, mode, row['k']), row['k'], adv=(mode == 'adv'))
+            return ok(view(row, level, own, sus, spies, mode, stt))
 
     async def h_accuse(request):
         try:
             data = await request.json()
             pick = [int(x) for x in (data.get('accuse') or [])]
+            mode = str(data.get('mode') or 'norm')
         except Exception:
             return err('invalid_request')
+        if mode not in MODES: return err('invalid_mode')
+        cfg = MODES[mode]
         async with request.app['db'].acquire() as conn:
             p, own, day, e = await ctx(request, conn)
             if e: return e
             async with conn.transaction():
-                row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2 FOR UPDATE", p['id'], day)
+                row = await conn.fetchrow("SELECT * FROM spy_hunt2 WHERE player_id=$1 AND day=$2 AND mode=$3 FOR UPDATE", p['id'], day, mode)
                 if not row: return err('not_started', 409)
-                if row['solved'] or row['tries'] >= TRIES: return err('game_over', 409)
-                sus, spies = make('%s|%s|%d' % (own.lower(), day, row['k']), row['k'])
+                if row['solved'] or row['tries'] >= cfg['tries']: return err('game_over', 409)
+                sus, spies = make(seed_of(own, day, mode, row['k']), row['k'], adv=(mode == 'adv'))
                 if len(set(pick)) != row['k'] or len(pick) != row['k'] or any(x < 0 or x >= len(sus) for x in pick):
                     return err('bad_pick', 400)
                 tries = row['tries'] + 1
                 hits = len(set(pick) & spies)
                 good = hits == row['k']
                 level = await level_of(conn, own)
-                red = 0
+                red = 0; pen = 0
                 if good:
-                    new = max(0, level - REDUCE[tries - 1]); red = level - new
+                    new = max(0, level - cfg['reduce'][tries - 1]); red = level - new
                     await conn.execute("UPDATE spy_infiltration SET level=$2, updated_at=NOW() WHERE lower(castle_name)=lower($1)", own, new)
                     level = new
                     try:
                         await M._spy_tables(conn)
                         lines = ['جاسوس‌ها لو رفتند و بازداشت شدند.'] + (['سطح نفوذ بیگانگان %d٪ کم شد.' % red] if red else ['قلعه‌ات امن‌تر شد.'])
                         await conn.execute("INSERT INTO spy_dossiers (player_id, op, castle, title, lines) VALUES ($1,$2,$3,$4,$5::jsonb)",
-                                           p['id'], 'hunt', own, 'شکار جاسوس', json.dumps(lines, ensure_ascii=False))
+                                           p['id'], 'hunt', own, 'شکار جاسوس' + (' · پیشرفته' if mode == 'adv' else ''), json.dumps(lines, ensure_ascii=False))
                     except Exception:
                         pass
-                pen = 0
-                if not good:
-                    pen = PENALTY * (row['k'] - hits)
-                    newl = min(100, level + pen); pen = newl - level
+                else:
+                    newl = min(100, level + cfg['pen'] * (row['k'] - hits)); pen = newl - level
                     if pen > 0:
                         st = await conn.execute("UPDATE spy_infiltration SET level=$2, updated_at=NOW() WHERE lower(castle_name)=lower($1)", own, newl)
                         if st.endswith(' 0'):
                             await conn.execute("INSERT INTO spy_infiltration (castle_name, level) VALUES ($1,$2) ON CONFLICT (castle_name) DO UPDATE SET level=EXCLUDED.level", own, newl)
                         level = newl
-                await conn.execute("UPDATE spy_hunt SET tries=$3, solved=$4, reduced=$5 WHERE player_id=$1 AND day=$2", p['id'], day, tries, good, red)
-                row = await conn.fetchrow("SELECT * FROM spy_hunt WHERE player_id=$1 AND day=$2", p['id'], day)
-            d = view(row, level, own, day, sus, spies)
+                await conn.execute("UPDATE spy_hunt2 SET tries=$4, solved=$5, reduced=$6 WHERE player_id=$1 AND day=$2 AND mode=$3", p['id'], day, mode, tries, good, red)
+                row = await conn.fetchrow("SELECT * FROM spy_hunt2 WHERE player_id=$1 AND day=$2 AND mode=$3", p['id'], day, mode)
+                stt = await status(conn, p['id'], day)
+            d = view(row, level, own, sus, spies, mode, stt)
             d['penalty'] = pen; d['correct'] = good
             return ok(d)
 
