@@ -6625,6 +6625,22 @@ except Exception:
     logging.exception('knights import failed')
 
 
+try:  # DODV117
+    import drill as _dr117
+    _hhb117 = _house_hero_buffs
+
+    async def _house_hero_buffs(conn, house_id):
+        total = dict(await _hhb117(conn, house_id))
+        try:
+            for _k, _v in (await _dr117.soldier_buffs(conn, house_id)).items():
+                total[_k] = round(total.get(_k, 0) + _v, 4)
+        except Exception:
+            logging.exception('soldier xp buffs failed')
+        return total
+except Exception:
+    logging.exception('drill import failed')
+
+
 def _hero_income_mult(buffs, key):
     b = buffs or {}
     if key == "subjects":
@@ -9019,6 +9035,11 @@ def create_app():
         _ar115.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("archery routes failed")
+    try:  # DODV117 routes
+        import drill as _dr117r
+        _dr117r.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("drill routes failed")
     try:  # DODV36
         import startgame as _sg36
         _sg36.add_routes(app, __import__("sys").modules[__name__])

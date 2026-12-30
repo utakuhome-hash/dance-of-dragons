@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-# DODV116: میدان تیراندازی ۲؛ هدف‌های الگودار، تیر طلایی، رتبه و تالار، سقف جایزه برای جلوگیری از ماین کردن منابع
+# DODV117: میدان تیراندازی؛ جایزه = تجربهٔ سربازان کماندار خاندان (به‌جای منابع)
 import math, random, secrets, json, datetime
+import drill as _dr
 from aiohttp import web
 
 N = 8
@@ -22,6 +23,8 @@ MEDALS = [(0.85, 'gold', 1.5), (0.65, 'silver', 1.0), (0.45, 'bronze', 0.5)]
 RANKS = [(0, 'تازه‌کار'), (60, 'تیرانداز'), (160, 'کماندار ماهر'), (320, 'چشم عقاب'), (560, 'استاد کمان'), (900, 'کماندار سلطنتی')]
 XP_BASE = {'gold': 40, 'silver': 25, 'bronze': 12, None: 4}
 XP_DAY_CAP = 120
+HX = {'gold': 60, 'silver': 40, 'bronze': 20}                    # تجربهٔ سربازان کماندار خاندان
+RMUL = {'easy': 0.6, 'mid': 1.0, 'hard': 1.4, 'master': 1.8}
 # سقف جایزهٔ منابع برای هر خاندان (همهٔ اعضا روی هم) تا بازی راهی برای ماین کردن نشود
 DAY_CAP = {'coins': 400, 'wood': 220, 'iron': 70}
 WEEK_CAP = {'coins': 1800, 'wood': 1000, 'iron': 300}
@@ -161,7 +164,7 @@ def add_routes(app, M):
             rows = await conn.fetch("SELECT rng, done, score, medal, reward, xp FROM archery2_run WHERE player_id=$1 AND day=$2", p['id'], day)
             xp = await xp_of(conn, p['id'])
             sk = await streak(conn, p['id'], day)
-            du, wu = await caps_used(conn, p['house_id'], day)
+            cats = await _dr.cats_state(conn, p['house_id'], day)
             board = await conn.fetch("SELECT player_id, SUM(score) AS s, COUNT(*) AS c FROM archery2_run WHERE done AND day>=$1::date-6 GROUP BY player_id ORDER BY s DESC LIMIT 10", day)
             mine = await conn.fetchrow("SELECT COALESCE(SUM(score),0) AS s FROM archery2_run WHERE done AND player_id=$1 AND day>=$2::date-6", p['id'], day)
             names = {}
@@ -180,12 +183,12 @@ def add_routes(app, M):
             if c.get('unlock'):
                 u = got.get(c['unlock'])
                 lock = not (u and u['done'] and u['medal'])
-            out.append({'key': k, 'title': c['title'], 'reward': c['reward'], 'started': bool(r), 'done': bool(r and r['done']),
+            out.append({'key': k, 'title': c['title'], 'reward': {'xp': int(round(HX['gold'] * RMUL[k]))}, 'started': bool(r), 'done': bool(r and r['done']),
                         'score': r['score'] if r else 0, 'medal': r['medal'] if r else None, 'got': rw, 'locked': lock,
                         'unlock': RANGES[c['unlock']]['title'] if c.get('unlock') else None})
         xpd = sum(int(r['xp']) for r in rows if r['done'])
         return ok({'ok': True, 'ranges': out, 'max': MAXS, 'weights': WEIGHTS, 'rank': rank_info(xp), 'streak': sk,
-                   'cap': {'day': {k: [du.get(k, 0), v] for k, v in DAY_CAP.items()}, 'week': {k: [wu.get(k, 0), v] for k, v in WEEK_CAP.items()}},
+                   'house': [c for c in cats if c['key'] == 'archer'][0],
                    'xp_today': [xpd, XP_DAY_CAP],
                    'board': [{'name': names.get(int(b['player_id'])) or 'تیرانداز', 'score': int(b['s']), 'runs': int(b['c']), 'me': int(b['player_id']) == p['id']} for b in board],
                    'my_week': int(mine['s'])})
@@ -247,10 +250,10 @@ def add_routes(app, M):
                 medal, mul = medal_of(score)
                 sk = await streak(conn, p['id'], day)
                 smul = 1 + min(0.5, 0.1 * sk)
-                want = {r: int(round(a * mul * smul)) for r, a in RANGES[key]['reward'].items()} if medal else {}
-                du, wu = await caps_used(conn, p['house_id'], day)
-                rw, capped = apply_caps(want, du, wu)
-                if rw: await M._khan_credit(conn, p['house_id'], rw)
+                hx = int(round(HX[medal] * RMUL[key] * smul)) if medal else 0
+                hres = await _dr.add_xp(conn, p['house_id'], 'archer', hx, day) if hx else None
+                rw = {'xp': hres['granted']} if hres else {}
+                capped = bool(hres and hres['capped']); want = {'xp': hx}
                 xp0 = await xp_of(conn, p['id'])
                 used = int(await conn.fetchval("SELECT COALESCE(SUM(xp),0) FROM archery2_run WHERE player_id=$1 AND day=$2 AND done", p['id'], day) or 0)
                 gain = max(0, min(XP_DAY_CAP - used, XP_BASE[medal] + score // 10))
@@ -259,7 +262,7 @@ def add_routes(app, M):
                                    p['id'], day, key, score, medal, json.dumps(rw), gain)
         r0 = rank_info(xp0); r1 = rank_info(xp0 + gain)
         return ok({'ok': True, 'points': pts, 'weighted': wpts, 'weights': WEIGHTS, 'score': score, 'max': MAXS, 'medal': medal, 'reward': rw, 'want': want,
-                   'capped': capped, 'streak': sk, 'streak_mul': smul, 'xp': gain, 'rank': r1, 'rank_up': r1['idx'] > r0['idx']})
+                   'capped': capped, 'house': hres, 'streak': sk, 'streak_mul': smul, 'xp': gain, 'rank': r1, 'rank_up': r1['idx'] > r0['idx']})
 
     app.router.add_get('/api/archery/state', state)
     app.router.add_post('/api/archery/start', start)
