@@ -9015,7 +9015,7 @@ def create_app():
     except Exception:
         logging.exception("spyhunt routes failed")
     try:  # DODV115
-        import archery as _ar115
+        import archery2 as _ar115  # DODV116
         _ar115.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("archery routes failed")
