@@ -9040,6 +9040,11 @@ def create_app():
         _dr117r.add_routes(app, __import__("sys").modules[__name__])
     except Exception:
         logging.exception("drill routes failed")
+    try:  # DODV118 routes
+        import shield as _sh118
+        _sh118.add_routes(app, __import__("sys").modules[__name__])
+    except Exception:
+        logging.exception("shield routes failed")
     try:  # DODV36
         import startgame as _sg36
         _sg36.add_routes(app, __import__("sys").modules[__name__])
